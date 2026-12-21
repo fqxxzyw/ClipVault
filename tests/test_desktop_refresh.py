@@ -112,3 +112,15 @@ def test_svg_scale_and_reduced_motion(app):
     toggle.click()
     assert toggle.progress == float(toggle.isChecked())
     assert not app.window.motion.active
+
+
+def test_single_title_row(app, qtbot):
+    window = app.window
+    if not window.custom_frame:
+        pytest.skip("Native system frame")
+    assert window.windowFlags() & Qt.WindowType.FramelessWindowHint
+    assert len(window.caption_buttons) == 3
+    window.caption_buttons[1].click()
+    qtbot.waitUntil(window.isMaximized)
+    window.caption_buttons[1].click()
+    qtbot.waitUntil(lambda: not window.isMaximized())

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ClipVault 网页草稿备份",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "在本机保存允许的网站中的输入草稿，断网或刷新后可以找回。",
   "minimum_chrome_version": "110",
   "permissions": ["storage", "clipboardWrite", "activeTab", "alarms"],

@@ -11,11 +11,13 @@ Your Clipboard. Your Data. Your Control.
 - **轻量简洁，开箱即用**：中英文界面、深浅主题、内容小窗、代码高亮和本地 Markdown 预览。
 - **浏览器草稿保护**：可选扩展为 ChatGPT 等已允许网站保存本地草稿，断网后可按日期找回；支持连接桌面端。
 
-当前版本 [**0.6.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1)。真实 Windows 10/11 实机验收尚未完成。
+当前版本 [**0.6.1 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.1-preview.1)。真实 Windows 10/11 实机验收尚未完成。
 
 [浏览器扩展安装、使用与隐私说明](docs/BROWSER_DRAFTS.md)
 
 ## Windows 11 界面更新
+
+窗口按钮已并入工具栏。拖动顶部空白区域移动窗口，双击最大化或还原。
 
 ![新版剪贴板与预览](screenshots/fluent-light.png)
 
@@ -88,7 +90,7 @@ py -3.11 -m venv .venv
 
 只运行软件可安装 `-e .`，无需开发依赖。默认数据位于 `%LOCALAPPDATA%\ClipVault\history.sqlite3` 与 `settings.json`，不在项目目录。图片也在 SQLite 中。设置里可打开数据目录；开发测试可用 `--data-dir` 指定隔离目录。Linux 数据目录为 `$XDG_DATA_HOME/ClipVault` 或 `~/.local/share/ClipVault`；全局快捷键和开机启动仅 Windows 提供。
 
-从 [0.6.0 Preview 1 Release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1) 下载单文件 EXE，或下载完整 ZIP 并完整解压后运行 `ClipVault.exe`。Release 同时提供许可证和 `SHA256SUMS.txt`。不需要安装 Python。
+从 [0.6.1 Preview 1 Release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.1-preview.1) 下载单文件 EXE，或下载完整 ZIP 并完整解压后运行 `ClipVault.exe`。Release 同时提供许可证和 `SHA256SUMS.txt`。不需要安装 Python。
 
 ## 限制与隐私
 

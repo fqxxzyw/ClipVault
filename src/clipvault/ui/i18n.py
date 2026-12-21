@@ -6,6 +6,9 @@ from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QLineEdit, QWi
 
 # Source messages are also the English fallback. Keep placeholders identical.
 PAIRS = [
+    ("Minimize", "最小化"),
+    ("Maximize", "最大化"),
+    ("Restore", "还原"),
     ("Clip deleted.", "记录已删除。"),
     ("Windows startup apps", "打开 Windows 启动应用"),
     ("Open Windows Settings → Apps → Startup.", "请打开 Windows 设置 → 应用 → 启动。"),

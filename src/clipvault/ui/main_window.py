@@ -75,6 +75,9 @@ class MainWindow(QMainWindow):
         self._last_clip_scope = "all"
         self.motion = Motion(self)
         self.setWindowTitle("ClipVault")
+        self.custom_frame = QApplication.platformName() in {"windows", "offscreen"}
+        if self.custom_frame:
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.resize(1080, 708)
         self.setMinimumSize(820, 540)
         root = QWidget()
@@ -158,6 +161,17 @@ class MainWindow(QMainWindow):
         top.addWidget(self.mini)
         top.addWidget(self.pause)
         top.addWidget(self.new_clip)
+        self.caption_buttons = []
+        if self.custom_frame:
+            top.addSpacing(6)
+            for action in (self.showMinimized, self._toggle_maximized, self.close):
+                button = QPushButton()
+                button.setFixedSize(32, 32)
+                button.setProperty("flatTool", True)
+                button.setProperty("i18nSkip", True)
+                button.clicked.connect(action)
+                self.caption_buttons.append(button)
+                top.addWidget(button)
         body.addLayout(top)
         self.notice = QLabel(workspace)
         self.notice.installEventFilter(self)
@@ -411,6 +425,7 @@ class MainWindow(QMainWindow):
         self.new_clip.setToolTip(tr("Create a reusable clip") + "  ·  Ctrl+N")
         self.search.setToolTip(tr("Search clips…") + "  ·  Ctrl+F")
         self.retry.setToolTip(tr("Refresh history") + "  ·  F5")
+        self._caption_icons()
         self._sort_icon()
         self.preview.language.setAccessibleName(tr("Content language"))
         self.preview.md_view.setAccessibleName(tr("Markdown preview mode"))
@@ -806,7 +821,51 @@ class MainWindow(QMainWindow):
         ):
             self.hide()
 
+    def _caption_icons(self):
+        middle = "Restore" if self.isMaximized() else "Maximize"
+        for button, label in zip(self.caption_buttons, ("Minimize", middle, "Close"), strict=False):
+            button.setIcon(icon(label.lower(), colors()["text"]))
+            button.setToolTip(tr(label))
+            button.setAccessibleName(tr(label))
+
+    def _toggle_maximized(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def mousePressEvent(self, event):
+        if (
+            self.custom_frame
+            and event.button() == Qt.MouseButton.LeftButton
+            and event.position().y() < 62
+        ):
+            self.windowHandle().startSystemMove()
+            return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if (
+            self.custom_frame
+            and event.button() == Qt.MouseButton.LeftButton
+            and event.position().y() < 62
+        ):
+            self._toggle_maximized()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def nativeEvent(self, event_type, message):
+        if QApplication.platformName() == "windows" and not self.isMaximized():
+            from clipvault.ui.windows_frame import resize_hit
+
+            hit = resize_hit(message, self.devicePixelRatioF())
+            if hit:
+                return True, hit
+        return super().nativeEvent(event_type, message)
+
     def changeEvent(self, event):
+        if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "caption_buttons"):
+            self._caption_icons()
         if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
             self.panel_hidden.emit()
         if (

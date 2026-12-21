@@ -11,11 +11,13 @@ A lightweight, privacy-first clipboard manager for Windows.
 - **Simple desktop workflow:** bilingual UI, dark/light themes, a content-only mini picker, highlighting and local Markdown preview.
 - **Browser draft recovery:** optional extension saves drafts locally on allowed websites, with optional local synchronization to ClipVault.
 
-Current release: [**0.6.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1). Interactive Windows acceptance remains pending.
+Current release: [**0.6.1 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.1-preview.1). Interactive Windows acceptance remains pending.
 
 See the [browser extension setup and privacy guide](docs/BROWSER_DRAFTS.md).
 
 ## Windows 11 desktop refresh
+
+Window controls now share the toolbar. Drag its empty area to move the window or double-click to maximize and restore.
 
 ![ClipVault in dark mode](screenshots/fluent-dark.png)
 
@@ -82,7 +84,7 @@ py -3.11 -m venv .venv
 
 Runtime-only installation: `pip install -e .`. User data: `%LOCALAPPDATA%\ClipVault\history.sqlite3` and `settings.json`, outside the source tree; images are stored in SQLite too. Settings opens the data folder. `--data-dir` supports isolated profiles. Linux uses `$XDG_DATA_HOME/ClipVault` or `~/.local/share/ClipVault`; hotkeys/startup integration are Windows-only.
 
-Download the standalone EXE or complete Windows ZIP from the [0.6.0 Preview 1 release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1). Extract the entire ZIP if using the folder edition. Licenses and SHA-256 checksums are included as release assets.
+Download the standalone EXE or complete Windows ZIP from the [0.6.1 Preview 1 release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.1-preview.1). Extract the entire ZIP if using the folder edition. Licenses and SHA-256 checksums are included as release assets.
 
 ## Privacy and limits
 
