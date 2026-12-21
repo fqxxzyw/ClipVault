@@ -54,6 +54,18 @@ class Motion(QObject):
             overlay.deleteLater()
             animation.deleteLater()
 
+    def reveal(self, widget):
+        if self.reduced or system_reduces_motion():
+            return
+        effect = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(effect)
+        fade = QPropertyAnimation(effect, b"opacity", effect)
+        fade.setDuration(160)
+        fade.setStartValue(0.1)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        fade.start()
+
     def transition(self, widget, change):
         self._finish(widget)
         animate = not self.reduced and not system_reduces_motion() and widget.isVisible()

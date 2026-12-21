@@ -11,19 +11,26 @@ Your Clipboard. Your Data. Your Control.
 - **轻量简洁，开箱即用**：中英文界面、深浅主题、内容小窗、代码高亮和本地 Markdown 预览。
 - **浏览器草稿保护**：可选扩展为 ChatGPT 等已允许网站保存本地草稿，断网后可按日期找回；支持连接桌面端。
 
-当前版本 [**0.5.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.5.0-preview.1)。真实 Windows 10/11 实机验收尚未完成。
+当前版本 [**0.6.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1)。真实 Windows 10/11 实机验收尚未完成。
 
 [浏览器扩展安装、使用与隐私说明](docs/BROWSER_DRAFTS.md)
 
-## 真实运行截图
+## Windows 11 界面更新
 
-以下截图来自实际运行的 PySide6 程序，在 **Linux / Qt offscreen** 环境使用公开示例与临时数据库拍摄；不是效果图，也不代表 Windows 实机验证。图片页中的图片是生成于测试脚本的合成样例，文件页使用不存在的示例路径。
+![新版剪贴板与预览](screenshots/fluent-light.png)
 
-![HTML 静态预览与新界面](screenshots/clipvault-html.png)
-![可拖动缩放、置顶的玻璃小窗](screenshots/clipvault-glass-mini.png)
-![实际运行的页面过渡](screenshots/clipvault-motion.gif)
+[深色主题](screenshots/fluent-dark.png) · [多选宫格](screenshots/fluent-grid.png) · [启动设置](screenshots/fluent-settings.png)
 
-[英文深色](screenshots/clipvault-dark.png) · [英文浅色](screenshots/clipvault-light.png) · [设置](screenshots/clipvault-settings.png) · [统计](screenshots/clipvault-statistics.png) · [Emoji](screenshots/clipvault-emoji.png) · [图片](screenshots/clipvault-image.png) · [文件路径](screenshots/clipvault-files.png)
+以上图片使用 Windows 上的 Qt 离屏渲染、临时数据库和示例内容，隐藏了未注册的全局快捷键提示。右键单条记录可以复制、收藏或置顶。搜索文字、类型和日期可以一次清除。表情页支持中英文名称搜索。
+
+### 登录时自动启动
+
+1. 将整个程序目录放到固定位置。保留 EXE 旁的 \`_internal\` 文件夹。
+2. 打开“设置 → 快捷键与启动”，开启“Windows 启动时在托盘中运行”，然后点“保存设置”。换目录或升级后，即使开关已开启，重新保存也会更新当前用户的启动路径。
+3. 如果提示 Windows 已禁用，点“打开 Windows 启动应用”，在系统中开启 ClipVault。应用只读取系统禁用状态。
+4. 下次登录后在托盘中查找 ClipVault，或按已配置的全局快捷键。登录时托盘尚未就绪，程序会等待最多 10 秒，之后显示主窗口。
+
+[小窗](screenshots/fluent-mini.png) · [浏览器草稿](screenshots/fluent-drafts.png) · [统计](screenshots/fluent-stats.png) · [表情](screenshots/fluent-emoji.png)
 
 ## 功能与使用方式
 
@@ -53,6 +60,9 @@ Your Clipboard. Your Data. Your Control.
 
 | 操作 | 效果 |
 | --- | --- |
+| Ctrl+F | 聚焦历史、网页草稿或表情搜索框 |
+| Ctrl+N | 新建记录 |
+| F5 | 刷新当前历史列表 |
 | Ctrl+Shift+V | Windows 全局显示/隐藏；设置可改绑，并选择打开完整窗口或小窗 |
 | ↑ / ↓、Enter | 切换记录、复制选中内容（默认保留原始 Markdown） |
 | Esc | 隐藏快捷面板；无托盘时主窗口最小化，小窗始终隐藏 |
@@ -78,7 +88,7 @@ py -3.11 -m venv .venv
 
 只运行软件可安装 `-e .`，无需开发依赖。默认数据位于 `%LOCALAPPDATA%\ClipVault\history.sqlite3` 与 `settings.json`，不在项目目录。图片也在 SQLite 中。设置里可打开数据目录；开发测试可用 `--data-dir` 指定隔离目录。Linux 数据目录为 `$XDG_DATA_HOME/ClipVault` 或 `~/.local/share/ClipVault`；全局快捷键和开机启动仅 Windows 提供。
 
-从 [0.5.0 Preview 1 Release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.5.0-preview.1) 下载单文件 EXE，或下载完整 ZIP 并完整解压后运行 `ClipVault.exe`。Release 同时提供许可证和 `SHA256SUMS.txt`。不需要安装 Python。
+从 [0.6.0 Preview 1 Release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1) 下载单文件 EXE，或下载完整 ZIP 并完整解压后运行 `ClipVault.exe`。Release 同时提供许可证和 `SHA256SUMS.txt`。不需要安装 Python。
 
 ## 限制与隐私
 

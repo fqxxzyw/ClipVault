@@ -11,20 +11,23 @@ A lightweight, privacy-first clipboard manager for Windows.
 - **Simple desktop workflow:** bilingual UI, dark/light themes, a content-only mini picker, highlighting and local Markdown preview.
 - **Browser draft recovery:** optional extension saves drafts locally on allowed websites, with optional local synchronization to ClipVault.
 
-Current release: [**0.5.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.5.0-preview.1). Interactive Windows acceptance remains pending.
+Current release: [**0.6.0 Preview 1**](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1). Interactive Windows acceptance remains pending.
 
 See the [browser extension setup and privacy guide](docs/BROWSER_DRAFTS.md).
 
-## Actual screenshots
+## Windows 11 desktop refresh
 
-Captured from the running PySide6 app on **Linux / Qt offscreen**, using public samples and a disposable profile. These are neither mockups nor Windows desktop validation. The image sample is drawn by the test script; file samples refer to nonexistent paths.
+![ClipVault in dark mode](screenshots/fluent-dark.png)
 
-![English dark theme](screenshots/clipvault-dark.png)
-![Static HTML preview](screenshots/clipvault-html.png)
-![Glass mini picker](screenshots/clipvault-glass-mini.png)
-![Recorded running page animations](screenshots/clipvault-motion.gif)
+[Light mode](screenshots/fluent-light.png) · [Grid selection](screenshots/fluent-grid.png) · [Settings](screenshots/fluent-settings.png) · [Mini picker](screenshots/fluent-mini.png) · [Browser drafts](screenshots/fluent-drafts.png)
 
-[Light](screenshots/clipvault-light.png) · [Settings](screenshots/clipvault-settings.png) · [Statistics](screenshots/clipvault-statistics.png) · [Emoji](screenshots/clipvault-emoji.png) · [Images](screenshots/clipvault-image.png) · [File paths](screenshots/clipvault-files.png)
+These screenshots show the Chinese interface rendered by Qt on Windows with sample clips in a temporary profile. The global shortcut hint was hidden during capture.
+
+Press **Ctrl+F** to search, **Ctrl+N** to create a clip, or **F5** to refresh history. Right-click a clip to copy, pin or favorite it.
+
+### Start at sign-in
+
+Keep the app in a permanent folder. In Settings, enable startup and save. After moving the app, save again to register its new path. If Windows has disabled ClipVault, use the Windows startup apps button to enable it. Look for the tray icon after signing in.
 
 ## Features and workflow
 
@@ -79,7 +82,7 @@ py -3.11 -m venv .venv
 
 Runtime-only installation: `pip install -e .`. User data: `%LOCALAPPDATA%\ClipVault\history.sqlite3` and `settings.json`, outside the source tree; images are stored in SQLite too. Settings opens the data folder. `--data-dir` supports isolated profiles. Linux uses `$XDG_DATA_HOME/ClipVault` or `~/.local/share/ClipVault`; hotkeys/startup integration are Windows-only.
 
-Download the standalone EXE or complete Windows ZIP from the [0.5.0 Preview 1 release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.5.0-preview.1). Extract the entire ZIP if using the folder edition. Licenses and SHA-256 checksums are included as release assets.
+Download the standalone EXE or complete Windows ZIP from the [0.6.0 Preview 1 release](https://github.com/fqxxzyw/ClipVault/releases/tag/v0.6.0-preview.1). Extract the entire ZIP if using the folder edition. Licenses and SHA-256 checksums are included as release assets.
 
 ## Privacy and limits
 

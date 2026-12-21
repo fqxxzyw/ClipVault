@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -102,7 +103,21 @@ def main():
     if sys.platform != "win32" and not (sys.platform == "linux" and options.allow_linux):
         parser.error("Build the Windows EXE on Windows. PyInstaller cannot cross-compile.")
     root = Path(__file__).resolve().parents[1]
-    subprocess.run(build_arguments(root, onefile=options.onefile), check=True, cwd=root)
+    env = os.environ.copy()
+    if sys.platform == "win32":
+        # A foreign ICU on PATH (e.g. from Anaconda) can shadow Windows icuuc.dll
+        # and break QtCore before the executable even reaches main().
+        windows = Path(os.environ["SystemRoot"])
+        python = Path(sys.base_prefix)
+        paths = [
+            Path(sys.executable).parent,
+            windows / "System32",
+            windows,
+            python,
+            python / "DLLs",
+        ]
+        env["PATH"] = os.pathsep.join(map(str, paths))
+    subprocess.run(build_arguments(root, onefile=options.onefile), check=True, cwd=root, env=env)
     executable = root / "dist" / ("ClipVault.exe" if sys.platform == "win32" else "ClipVault")
     if not options.onefile:
         executable = executable.parent / "ClipVault" / executable.name

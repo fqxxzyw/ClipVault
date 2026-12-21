@@ -155,6 +155,17 @@ class BrowserBridge(QObject):
                     return
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
+                    # Closing a socket with unread POST data can reset the connection
+                    # on Windows before the client sees the 400. Drain only a bounded
+                    # overrun, without decoding or storing it.
+                    if MAX_BODY < size <= 2 * MAX_BODY:
+                        self.connection.settimeout(1)
+                        remaining = size
+                        while remaining:
+                            part = self.rfile.read(min(remaining, 16384))
+                            if not part:
+                                break
+                            remaining -= len(part)
                     if (
                         not 0 < size <= MAX_BODY
                         or self.headers.get_content_type() != "application/json"

@@ -1,7 +1,7 @@
 from functools import lru_cache
 
-from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QRect, QRectF, Qt
+from PySide6.QtGui import QIcon, QIconEngine, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS = {
@@ -13,7 +13,15 @@ PATHS = {
     "clipboard": '<rect x="5" y="5" width="14" height="16" rx="3"/><rect x="8" y="3" width="8" height="4" rx="2"/><path d="M9 11h6m-6 4h4"/>',
     "star": '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
     "pin": '<path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4ZM12 15v7"/>',
-    "settings": '<path d="m9 3 1-1h4l1 3 3 1 3 3-2 3 1 3-3 3-3-1-2 3H9l-1-3-3-1-3-3 2-3-1-3 3-3Z"/><circle cx="12" cy="11" r="3"/>',
+    "settings": '<path d="m9.5 3 .6-1h3.8l.8 2.5 2 .9 2.5-1 2 3.4-1.9 1.9v4.5l1.9 2-2 3.4-2.5-1-2 .9-.8 2.5h-3.8l-.8-2.5-2-.9-2.5 1-2-3.4 1.9-2V9.7L2.8 7.8l2-3.4 2.5 1 2-.9Z"/><circle cx="12" cy="12" r="3.5"/>',
+    "history": '<path d="M3 11a9 9 0 1 1 2.3 7M3 5v6h6M12 7v5l3 2"/>',
+    "drafts": '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M3 9h18m-14-2.5h.1m3 0h.1M7 13h9M7 16h5"/>',
+    "sort-up": '<path d="M5 20V4L2 7m3-3 3 3M12 19h9m-9-5h7m-7-5h5"/>',
+    "lines": '<path d="M4 5h16M4 10h14M4 15h16M4 20h9"/>',
+    "palette": '<path d="M12 21a9 9 0 1 1 9-9c0 4-3 4-5 4s-2 1-2 2c1 2 0 3-2 3Z"/><path stroke-width="3" d="M7 12h.1M10 8h.1M15 8h.1M17 12h.1"/>',
+    "keyboard": '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.3m3.6 0h.3m3.6 0h.3m3.6 0h.3M6 12h.3m3.6 0h.3m3.6 0h.3m3.6 0h.3M8 15h8"/>',
+    "markdown": '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 15V9l3 3 3-3v6m5-6v6m-2-2 2 2 2-2"/>',
+    "filter-off": '<path d="M4 4h16M7 10h10M10 16h4M16 15l5 5m0-5-5 5"/>',
     "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     "pause": '<path d="M8 5v14M16 5v14"/>',
     "play": '<path d="m8 4 12 8-12 8Z"/>',
@@ -37,21 +45,45 @@ PATHS = {
 }
 
 
-@lru_cache(maxsize=128)
-def icon(name: str, color: str = "#718096", size: int = 24) -> QIcon:
+class SvgEngine(QIconEngine):
+    """Rasterize from the SVG at the target screen density, including fractional DPI."""
+
+    def __init__(self, data):
+        super().__init__()
+        self.data = data
+        self.renderer = QSvgRenderer(data)
+
+    def clone(self):
+        return SvgEngine(self.data)
+
+    def paint(self, painter, rect, mode, state):
+        painter.save()
+        if mode == QIcon.Mode.Disabled:
+            painter.setOpacity(painter.opacity() * 0.42)
+        self.renderer.render(painter, QRectF(rect))
+        painter.restore()
+
+    def pixmap(self, size, mode, state):
+        pixmap = QPixmap(size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        with QPainter(pixmap) as painter:
+            self.paint(painter, QRect(0, 0, size.width(), size.height()), mode, state)
+        return pixmap
+
+    def scaledPixmap(self, size, mode, state, scale):
+        result = self.pixmap(size * scale, mode, state)
+        result.setDevicePixelRatio(scale)
+        return result
+
+
+@lru_cache(maxsize=192)
+def icon(name: str, color: str = "#73849a", size: int = 24) -> QIcon:
     drawing = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
-        f'<g fill="none" stroke="{color}" stroke-width="1.65" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24">'
+        f'<g fill="none" stroke="{color}" stroke-width="1.75" '
         f'stroke-linecap="round" stroke-linejoin="round">{PATHS[name]}</g></svg>'
     )
-    image = QImage(size * 2, size * 2, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    QSvgRenderer(QByteArray(drawing.encode())).render(painter)
-    painter.end()
-    pixmap = QPixmap.fromImage(image)
-    pixmap.setDevicePixelRatio(2)
-    return QIcon(pixmap)
+    return QIcon(SvgEngine(QByteArray(drawing.encode())))
 
 
 @lru_cache(maxsize=128)

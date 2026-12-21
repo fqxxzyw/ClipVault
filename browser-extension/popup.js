@@ -54,6 +54,7 @@ async function render() {
   const data=await chrome.storage.local.get(['config','drafts','pairingToken','syncError']);
   const config=data.config || {enabled:true,sites:[...DEFAULT_CONFIG.sites]};
   allDrafts=Array.isArray(data.drafts)?data.drafts:[];
+  $('clear').disabled = allDrafts.length === 0;
   $('enabled').checked=!!config.enabled;
   $('site-name').textContent=isIncognito?'隐身窗口默认不记录':(currentOrigin || '此页面不支持草稿备份');
   $('site-toggle').disabled=!currentOrigin || isIncognito;
@@ -77,7 +78,8 @@ $('site-toggle').addEventListener('click', async () => {
 $('search').addEventListener('input',renderDrafts);
 $('clear').addEventListener('click', async () => {
   if (allDrafts.length && confirm('清空浏览器扩展里的所有草稿？ClipVault 中已同步的副本不会删除。')) {
-    await send({type:'clear-drafts'}); toast('浏览器中的草稿已清空');
+    const result = await send({type:'clear-drafts'});
+    if (result?.ok) toast('浏览器中的草稿已清空');
   }
 });
 $('pair').addEventListener('click', async () => {

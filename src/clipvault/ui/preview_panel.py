@@ -1,11 +1,11 @@
 from datetime import datetime
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QFont, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QGraphicsDropShadowEffect,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -23,6 +23,7 @@ from clipvault.database.models import TYPE_LABELS, Clip
 from clipvault.services.html_preview import static_html
 from clipvault.services.markdown import MARKDOWN_FEATURES, LocalDocument
 from clipvault.services.preview import PREVIEW_LIMIT
+from clipvault.ui.controls import colors
 from clipvault.ui.i18n import tr
 from clipvault.ui.icons import icon
 
@@ -42,11 +43,6 @@ class PreviewPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("preview")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(18)
-        shadow.setOffset(0, 4)
-        shadow.setColor(QColor(4, 8, 18, 45))
-        self.setGraphicsEffect(shadow)
         self.setMinimumWidth(275)
         self.clip: Clip | None = None
         self.rendered = ""
@@ -57,12 +53,8 @@ class PreviewPanel(QWidget):
         title_row = QHBoxLayout()
         title = QLabel("Preview")
         title.setObjectName("sectionTitle")
-        self.badge = QLabel("TEXT")
-        self.badge.setObjectName("badge")
-        self.badge.setProperty("i18nSkip", True)
         title_row.addWidget(title)
         title_row.addStretch()
-        self.badge.hide()
         self.language = QComboBox()
         self.language.addItem("Auto detect", "auto")
         for kind, label in {"text": "TXT", **CODE_LABELS, "markdown": "Markdown"}.items():
@@ -76,13 +68,27 @@ class PreviewPanel(QWidget):
                 else None
             )
         )
-        title_row.addWidget(self.language)
         layout.addLayout(title_row)
+        metadata = QHBoxLayout()
+        layout.addLayout(metadata)
         self.meta = QLabel("Select a clip to get started")
         self.meta.setObjectName("muted")
         self.meta.setWordWrap(True)
         self.meta.setProperty("i18nSkip", True)
-        layout.addWidget(self.meta)
+        metadata.addWidget(self.meta, 1)
+        metadata.addWidget(self.language)
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFixedHeight(1)
+        layout.addWidget(divider)
+        self.empty_icon = QLabel()
+        self.empty_icon.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
+        layout.addWidget(self.empty_icon, 1)
+        self.empty_text = QLabel("Select a clip to get started")
+        self.empty_text.setObjectName("previewEmpty")
+        self.empty_text.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.empty_text.setWordWrap(True)
+        layout.addWidget(self.empty_text, 1)
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
         self.browser.setOpenExternalLinks(False)
@@ -118,48 +124,78 @@ class PreviewPanel(QWidget):
         layout.addWidget(self.special)
         self.special.clicked.connect(self._special_action)
         self.copy = QPushButton("Copy to clipboard")
-        self.copy.setIcon(icon("copy", "#101522"))
         self.copy.setObjectName("primary")
         self.copy.clicked.connect(self._copy)
         layout.addWidget(self.copy)
-        row = QHBoxLayout()
-        row.setSpacing(6)
         self.favorite = QPushButton("Favorite")
         self.favorite.setCheckable(True)
         self.favorite.setProperty("i18nSkip", True)
-        self.favorite.setIcon(icon("star"))
         self.favorite.clicked.connect(self.favorite_requested)
         self.pin = QPushButton("Pin")
         self.pin.setCheckable(True)
         self.pin.setProperty("i18nSkip", True)
-        self.pin.setIcon(icon("pin"))
         self.pin.clicked.connect(self.pin_requested)
-        row.addWidget(self.favorite)
-        row.addWidget(self.pin)
-        layout.addLayout(row)
-        row2 = QHBoxLayout()
         self.details = QPushButton("Details")
-        self.details.setIcon(icon("info"))
         self.details.clicked.connect(self.show_details)
         self.delete = QPushButton("Delete")
-        self.delete.setIcon(icon("trash", "#ff919e"))
         self.delete.setObjectName("danger")
         self.delete.clicked.connect(self.delete_requested)
-        row2.addWidget(self.details)
-        row2.addWidget(self.delete)
-        layout.addLayout(row2)
-        hint = QLabel("Enter to copy  ·  ↑↓ to browse")
-        hint.setObjectName("muted")
-        layout.addWidget(hint)
+        for button in (self.favorite, self.pin, self.details, self.delete):
+            button.setProperty("flatTool", True)
+            button.setProperty("i18nSkip", True)
+            button.setFixedSize(32, 32)
+            button.setText("")
+            title_row.addWidget(button)
+        title_row.setSpacing(3)
+        self.copy.setMinimumHeight(26)
+        self.hint = QLabel("Enter to copy  ·  ↑↓ to browse")
+        self.hint.setObjectName("status")
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.hint)
         self.set_clip(None, "")
 
+    def update_icons(self):
+        c = colors()
+        self.copy.setIcon(icon("copy", c["on_accent"]))
+        self.empty_icon.setPixmap(icon("clipboard", c["accent"], 54).pixmap(54, 54))
+        for button, glyph, label in (
+            (
+                self.favorite,
+                "star",
+                "Remove from favorites" if self.favorite.isChecked() else "Favorite",
+            ),
+            (self.pin, "pin", "Unpin" if self.pin.isChecked() else "Pin"),
+            (self.details, "info", "Details"),
+            (self.delete, "trash", "Delete"),
+        ):
+            ink = (
+                c["danger"]
+                if glyph == "trash"
+                else c["accent"]
+                if button.isChecked()
+                else c["text"]
+            )
+            button.setIcon(icon(glyph, ink))
+            button.setToolTip(tr(label))
+            button.setAccessibleName(tr(label))
+
+    def begin_loading(self):
+        self.clip = None
+        self.setEnabled(False)
+
     def set_clip(self, clip: Clip | None, rendered: str, image=None):
+        self.setEnabled(True)
         self.clip = clip
         self.rendered = rendered
         self.image = image
         self.image_view.setVisible(clip is not None and clip.content_type == "image")
         self.files_view.setVisible(clip is not None and clip.content_type == "files")
-        self.browser.setVisible(clip is None or clip.content_type not in {"image", "files"})
+        self.browser.setVisible(clip is not None and clip.content_type not in {"image", "files"})
+        self.empty_text.setVisible(clip is None)
+        self.empty_icon.setVisible(clip is None)
+        self.meta.setVisible(clip is not None)
+        self.hint.setVisible(clip is not None)
+        self.copy.setVisible(clip is not None)
         self._update_image()
         self.files_view.clear()
         if clip and clip.content_type == "files":
@@ -176,25 +212,18 @@ class PreviewPanel(QWidget):
         self.copy.setAccessibleName(self.copy.text())
         self.md_controls.setVisible(clip is not None and clip.content_type in {"markdown", "html"})
         self.md_copy.setVisible(clip is not None and clip.content_type == "markdown")
-        self.language.setVisible(clip is None or clip.content_type not in {"image", "files", "url"})
+        self.language.setVisible(
+            clip is not None and clip.content_type not in {"image", "files", "url"}
+        )
         self.language.setEnabled(clip is not None)
         if clip is not None:
             self.language.setCurrentIndex(self.language.findData(clip.content_type))
         if clip is None:
-            self.badge.setText("TEXT")
-            self.meta.setText(tr("Select a clip to get started"))
-            self.browser.setPlainText(
-                tr(
-                    "Your next great idea starts with a copy.\n\n"
-                    "Copy some text in any app. ClipVault keeps it here, on your device."
-                )
-            )
+            self.browser.clear()
             self.favorite.setChecked(False)
             self.pin.setChecked(False)
-            self.favorite.setText(tr("Favorite"))
-            self.pin.setText(tr("Pin"))
+            self.update_icons()
             return
-        self.badge.setText(tr(TYPE_LABELS[clip.content_type]).upper())
         self.meta.setText(
             tr("{count:,} characters", count=len(clip.content))
             + " · "
@@ -205,10 +234,7 @@ class PreviewPanel(QWidget):
         self._render()
         self.favorite.setChecked(clip.is_favorite)
         self.pin.setChecked(clip.is_pinned)
-        self.favorite.setText(tr("Favorited" if clip.is_favorite else "Favorite"))
-        self.pin.setText(tr("Pinned" if clip.is_pinned else "Pin"))
-        self.favorite.setAccessibleName(self.favorite.text())
-        self.pin.setAccessibleName(self.pin.text())
+        self.update_icons()
         if clip.content_type == "json":
             self.special.setText(tr("Format JSON & copy"))
             self.special.setIcon(icon("code"))
@@ -235,6 +261,15 @@ class PreviewPanel(QWidget):
             self.browser.document().setMarkdown(
                 self.clip.content[:PREVIEW_LIMIT], MARKDOWN_FEATURES
             )
+            # Qt Markdown defaults have no paragraph spacing on some Windows fonts.
+            document = self.browser.document()
+            block = document.firstBlock()
+            while block.isValid() and block.blockNumber() < 350:
+                if not block.blockFormat().nonBreakableLines():
+                    fmt = QTextBlockFormat()
+                    fmt.setBottomMargin(10 if block.blockFormat().headingLevel() else 6)
+                    QTextCursor(block).mergeBlockFormat(fmt)
+                block = block.next()
             self.browser.setToolTip(tr("Markdown preview does not load images or open links."))
         elif self.clip.content_type == "html" and self.md_view.currentData() == "rendered":
             self.browser.document().setDefaultStyleSheet("")

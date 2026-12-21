@@ -82,7 +82,7 @@ class ContentDelegate(QStyledItemDelegate):
             painter.setPen(QPen(QColor(c["accent"] if selected else c["muted"]), 1))
             painter.drawRoundedRect(box, 4, 4)
             if selected:
-                painter.setPen(QPen(QColor("white"), 1.5))
+                painter.setPen(QPen(QColor(c["on_accent"]), 1.5))
                 painter.drawLine(
                     QPointF(box.left() + 3, box.top() + 8), QPointF(box.left() + 6, box.top() + 11)
                 )
@@ -170,6 +170,9 @@ class MiniWindow(QWidget):
         self.geometry_timer.setInterval(400)
         self.geometry_timer.setSingleShot(True)
         self.geometry_timer.timeout.connect(self._remember)
+        self.feedback = QTimer(self)
+        self.feedback.setSingleShot(True)
+        self.feedback.timeout.connect(lambda: self.grip.setText("ClipVault"))
         self.glow_animation = QVariantAnimation(self)
         self.glow_animation.setDuration(160)
         self.glow_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -183,7 +186,7 @@ class MiniWindow(QWidget):
         self.header.installEventFilter(self)
         row = QHBoxLayout(self.header)
         row.setContentsMargins(6, 0, 0, 0)
-        self.grip = QLabel("⠿  ClipVault")
+        self.grip = QLabel("ClipVault")
         self.grip.setObjectName("miniTitle")
         self.grip.setMouseTracking(True)
         self.grip.installEventFilter(self)
@@ -255,11 +258,18 @@ class MiniWindow(QWidget):
         self.full_shortcut = QShortcut(QKeySequence("Alt+F"), self)
         self.full_shortcut.activated.connect(self.full_requested)
 
+    def show_copied(self):
+        if self.isVisible() and self.settings.mini_topmost:
+            self.grip.setText(tr("Copied to clipboard"))
+            self.feedback.start(1500)
+
     def _tool(self, glyph, label, layout):
         button = QToolButton()
         button.setIcon(icon(glyph))
         button.setProperty("miniLabel", label)
+        button.setProperty("glyph", glyph)
         button.setFixedSize(28, 28)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setObjectName("miniTool")
         button.setToolTip(tr(label))
         button.setAccessibleName(tr(label))
@@ -292,6 +302,7 @@ class MiniWindow(QWidget):
             self.grid_mode,
             self.batch_select,
         ):
+            button.setIcon(icon(button.property("glyph"), PALETTES[settings.theme]["text"]))
             button.setToolTip(tr(button.property("miniLabel")))
             button.setAccessibleName(button.toolTip())
         if settings.mini_geometry and not self._positioned:
@@ -342,7 +353,7 @@ class MiniWindow(QWidget):
         path = QPainterPath()
         path.addRoundedRect(rect, 18, 18)
         painter.setClipPath(path)
-        tint = QColor("#202127" if dark else "#f4f4f6")
+        tint = QColor(PALETTES["dark" if dark else "light"]["bg"])
         tint.setAlpha(225 if glass else 255)
         painter.fillPath(path, tint)
         if glass:

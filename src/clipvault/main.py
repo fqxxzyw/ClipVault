@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     lock = QLockFile(str(directory / "instance.lock"))
     lock.setStaleLockTime(30_000)
     if not lock.tryLock(100):
+        if options.background and lock.error() == QLockFile.LockError.LockFailedError:
+            return 0
         QMessageBox.information(
             None, "ClipVault 已在运行", "请从系统托盘或全局快捷键打开 ClipVault。"
         )

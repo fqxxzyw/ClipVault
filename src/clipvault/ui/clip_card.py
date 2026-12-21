@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
@@ -70,8 +70,8 @@ class ClipCardDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         if self.grid_mode:
-            return QSize(150, 154)
-        return QSize(280, 112 + (self.font_size - 13) * 3)
+            return QSize(max(125, self.parent().gridSize().width() - 2), 154)
+        return QSize(245, 78 + max(0, self.font_size - 13) * 3)
 
     def paint(self, painter: QPainter, option, index):
         item = index.data(Qt.ItemDataRole.UserRole)
@@ -80,95 +80,111 @@ class ClipCardDelegate(QStyledItemDelegate):
         colors = PALETTES[self.theme]
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        rect = QRectF(option.rect).adjusted(0, 3, -5, -5)
+        rect = QRectF(option.rect).adjusted(1, 1, -5, -6)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(
-            QColor(
-                colors["selected"] if selected else colors["hover"] if hovered else colors["card"]
-            )
-        )
-        painter.setPen(QPen(QColor(colors["accent"] if selected else colors["border"]), 1))
+        painter.setClipRect(rect.adjusted(-1, -1, 1, 1))
+        painter.setBrush(QColor(colors["selected" if selected else "hover" if hovered else "card"]))
+        painter.setPen(QPen(QColor(colors["accent" if selected else "border"]), 1))
         painter.drawRoundedRect(rect, 8, 8)
-        left, top, width = rect.x() + 13, rect.y() + 12, rect.width() - 26
+        if selected:
+            painter.setBrush(QColor(colors["accent"]))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(QRectF(rect.x(), rect.center().y() - 11, 3, 22), 1.5, 1.5)
+
+        kind = item.content_type
+        glyph = {
+            "text": "lines",
+            "url": "link",
+            "image": "image",
+            "files": "folder",
+            "markdown": "markdown",
+        }.get(kind, "code")
+        color = (
+            TYPE_COLORS[kind]
+            if self.theme == "dark"
+            else {
+                "text": "#3469ae",
+                "url": "#00776b",
+                "files": "#95600e",
+                "image": "#a13f83",
+                "markdown": "#0067c0",
+                "python": "#97540e",
+                "javascript": "#966201",
+            }.get(kind, "#6b49ba")
+        )
+        left, top, right = int(rect.left() + 13), int(rect.top() + 12), int(rect.right() - 12)
+        square = 28 if self.grid_mode else 38
+        y = top if self.grid_mode else int(rect.center().y() - square / 2)
+        thumb = kind == "image" and item.thumbnail
+        if thumb and not self.grid_mode:
+            thumbnail_icon(item.thumbnail).paint(painter, left, y, square, square)
+        else:
+            tint = QColor(color)
+            tint.setAlpha(34 if self.theme == "dark" else 24)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(tint)
+            painter.drawRoundedRect(QRectF(left, y, square, square), 8, 8)
+            pad = 5 if self.grid_mode else 8
+            icon(glyph, color).paint(
+                painter, left + pad, y + pad, square - pad * 2, square - pad * 2
+            )
+
+        def label(text, x, y, width, size, ink, bold=False):
+            if width < 10:
+                return
+            font = QFont(option.font)
+            font.setPixelSize(size)
+            font.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+            painter.setFont(font)
+            painter.setPen(QColor(ink))
+            text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(width))
+            painter.drawText(QRectF(x, y - 15, width, 30), Qt.AlignmentFlag.AlignVCenter, text)
+
+        flags = right
+        center = top + 14 if self.grid_mode else int(rect.center().y() - 11)
         if self.batch_mode:
-            box = QRectF(rect.right() - 24, rect.top() + 10, 15, 15)
-            painter.setBrush(QColor(colors["accent"] if selected else colors["card"]))
-            painter.setPen(QPen(QColor(colors["accent"] if selected else colors["muted"]), 1))
-            painter.drawRoundedRect(box, 4, 4)
+            flags -= 16
+            painter.setBrush(QColor(colors["accent" if selected else "card"]))
+            painter.setPen(QPen(QColor(colors["accent" if selected else "muted"]), 1))
+            painter.drawRoundedRect(QRectF(flags, center - 8, 16, 16), 4, 4)
             if selected:
-                painter.setPen(QPen(QColor("white"), 1.5))
-                painter.drawLine(
-                    QPointF(box.left() + 3, box.top() + 8), QPointF(box.left() + 6, box.top() + 11)
-                )
-                painter.drawLine(
-                    QPointF(box.left() + 6, box.top() + 11), QPointF(box.left() + 12, box.top() + 4)
-                )
-        font = QFont("Segoe UI", 9)
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor(TYPE_COLORS[item.content_type]))
-        tag = tr(TYPE_LABELS[item.content_type]).upper()
-        if item.is_pinned:
-            tag += "  · " + tr("Pinned").upper()
-        if item.is_favorite:
-            tag += "  ★"
-        painter.drawText(
-            QRectF(left, top, width - (22 if self.batch_mode else 0), 16),
-            Qt.AlignmentFlag.AlignLeft,
-            painter.fontMetrics().elidedText(tag, Qt.TextElideMode.ElideRight, int(width - 22)),
-        )
-        font.setBold(False)
-        font.setPixelSize(self.font_size)
-        painter.setFont(font)
-        painter.setPen(QColor(colors["text"]))
-        if self.grid_mode and item.content_type == "image" and item.thumbnail:
-            thumbnail_icon(item.thumbnail).paint(painter, int(left), int(top + 25), int(width), 72)
-            painter.setPen(QColor(colors["muted"]))
-            painter.drawText(
-                QRectF(left, rect.bottom() - 25, width, 18),
-                Qt.AlignmentFlag.AlignLeft,
-                painter.fontMetrics().elidedText(
-                    item.preview, Qt.TextElideMode.ElideRight, int(width)
-                ),
+                icon("check", colors["on_accent"]).paint(painter, flags + 1, center - 7, 14, 14)
+            flags -= 6
+        for enabled, mark, ink in (
+            (item.is_pinned, "pin", colors["accent"]),
+            (item.is_favorite, "star", "#f1bd52" if self.theme == "dark" else "#a45b00"),
+        ):
+            if enabled:
+                flags -= 18
+                icon(mark, ink).paint(painter, flags, center - 8, 16, 16)
+        lines = [line.strip() for line in item.preview.splitlines() if line.strip()]
+        title = lines[0] if lines else "…"
+        if kind == "markdown":
+            title = title.lstrip("# ") or title
+        tag = tr("Text" if kind == "text" else TYPE_LABELS[kind])
+        age = relative_time(item.updated_at)
+        if self.grid_mode:
+            label(tag, left + 34, center, flags - left - 34, 12, color, True)
+            if thumb:
+                thumbnail_icon(item.thumbnail).paint(painter, left, top + 34, right - left, 66)
+            else:
+                label(title, left, top + 52, right - left, self.font_size, colors["text"], True)
+                if len(lines) > 1:
+                    label(lines[1], left, top + 80, right - left, self.font_size, colors["muted"])
+            label(age, left, rect.bottom() - 18, right - left, 12, colors["muted"])
+        else:
+            x = left + square + 12
+            label(title, x, center, flags - x - 2, self.font_size + 1, colors["text"], True)
+            info = tag + "  ·  " + age
+            if right - x > 216 and kind not in {"files", "image"}:
+                info += "  ·  " + tr("{count:,} characters", count=item.char_count)
+            label(
+                info,
+                x,
+                rect.center().y() + 12,
+                right - x,
+                max(12, self.font_size - 2),
+                colors["muted"],
             )
-            painter.restore()
-            return
-        if item.content_type in {"image", "files"}:
-            glyph = (
-                thumbnail_icon(item.thumbnail)
-                if item.thumbnail
-                else icon("file" if item.content_type == "files" else "image")
-            )
-            glyph.paint(painter, int(left), int(top + 23), 42, 42)
-            left += 53
-            width -= 53
-        lines = item.preview.replace("\r", "").splitlines() or [""]
-        first = lines[0].strip() or "…"
-        second = next((line.strip() for line in lines[1:] if line.strip()), "")
-        if not second and len(first) > 40:
-            second = first[40:]
-            first = first[:40]
-        metrics = painter.fontMetrics()
-        painter.drawText(
-            QRectF(left, top + 25, width, 19),
-            Qt.AlignmentFlag.AlignLeft,
-            metrics.elidedText(first, Qt.TextElideMode.ElideRight, int(width)),
-        )
-        painter.setPen(QColor(colors["muted"]))
-        painter.drawText(
-            QRectF(left, top + 45, width, 19),
-            Qt.AlignmentFlag.AlignLeft,
-            metrics.elidedText(second, Qt.TextElideMode.ElideRight, int(width)),
-        )
-        font.setPixelSize(10)
-        painter.setFont(font)
-        footer = relative_time(item.updated_at)
-        if item.content_type not in {"image", "files"}:
-            footer += "  ·  " + tr("{count:,} characters", count=item.char_count)
-        painter.drawText(
-            QRectF(left, rect.bottom() - 22, width, 14),
-            Qt.AlignmentFlag.AlignLeft,
-            footer,
-        )
         painter.restore()

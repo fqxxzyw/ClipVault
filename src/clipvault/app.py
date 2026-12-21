@@ -20,7 +20,7 @@ from clipvault.ui.mini_window import MiniWindow
 from clipvault.ui.styles import apply_theme
 from clipvault.utils.paths import resource_path
 from clipvault.utils.settings import Settings, SettingsError, SettingsStore
-from clipvault.utils.startup import WindowsStartup
+from clipvault.utils.startup import WindowsStartup, startup_command
 
 
 class ClipVaultApplication(QObject):
@@ -108,8 +108,14 @@ class ClipVaultApplication(QObject):
             except (HotkeyError, ValueError):
                 settings_warning = "全局快捷键注册失败，可能被其他应用占用。请在设置中更换组合。"
         self._hotkey_status()
+        startup_warning = self._startup_status()
+        if startup_warning and not settings_warning:
+            settings_warning = startup_warning
         self.database.submit("initialize")
-        if not background or self.tray is None:
+        if background and not no_tray and self.tray is None and sys.platform == "win32":
+            # Explorer may still be initializing after sign-in.
+            self._wait_for_tray(10)
+        elif not background or self.tray is None:
             self.window.show()
             self.window.search.setFocus()
         if settings_warning:
@@ -117,8 +123,22 @@ class ClipVaultApplication(QObject):
         elif sys.platform != "win32":
             self.window.notify("当前为非 Windows 环境；全局快捷键和开机启动仅在 Windows 提供。")
 
+    def _wait_for_tray(self, attempts):
+        if self._stopping or self.tray is not None:
+            return
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self._create_tray()
+            self.window.tray_available = True
+        elif attempts:
+            QTimer.singleShot(1000, self, lambda: self._wait_for_tray(attempts - 1))
+        elif not self.mini.isVisible():
+            self.window.show()
+
     def _connect(self):
         self.window.search_requested.connect(self._search)
+        self.window.flag_requested.connect(
+            lambda clip_id, key, value: self.database.submit("flag", (clip_id, key, value))
+        )
         self.window.selected.connect(self._preview)
         self.window.copy_requested.connect(self._copy_id)
         self.window.manual_requested.connect(self._show_manual_entry)
@@ -183,6 +203,8 @@ class ClipVaultApplication(QObject):
         )
         page = self.window.settings_page
         page.save_requested.connect(self.save_settings)
+        page.startup_settings.clicked.connect(self._open_startup_settings)
+        self.application.applicationStateChanged.connect(self._refresh_startup_status)
         page.clear_requested.connect(self.clear_history)
         page.open_data_requested.connect(self.open_data_folder)
         self.window.statistics_page.refresh_requested.connect(self._query_stats)
@@ -192,7 +214,7 @@ class ClipVaultApplication(QObject):
 
     def _create_tray(self):
         self.tray = QSystemTrayIcon(self.window.windowIcon(), self)
-        self.tray.setToolTip("ClipVault — Your Clipboard. Your Control.")
+        self.tray.setToolTip("ClipVault")
         menu = QMenu()
         show = QAction("打开 ClipVault", menu)
         show.triggered.connect(self._show_full)
@@ -503,6 +525,7 @@ class ClipVaultApplication(QObject):
 
             self.database.submit("capture", (self._emoji_text, utc_now()))
         self.window.notify("已复制到系统剪贴板。")
+        self.mini.show_copied()
         if self.mini.isVisible() and not self.settings.mini_topmost:
             self.mini.dismiss_panel()
         if self.settings.copy_notification and self.tray is not None:
@@ -516,6 +539,7 @@ class ClipVaultApplication(QObject):
         # Touch in reverse display order so the selected items retain their relative order.
         self._queue_reuse(reversed(clip_ids))
         self.window.notify(self._batch_message or tr("Selected clips copied."))
+        self.mini.show_copied()
         if self.mini.isVisible() and not self.settings.mini_topmost:
             self.mini.dismiss_panel()
         if self.window.quick_mode:
@@ -569,7 +593,10 @@ class ClipVaultApplication(QObject):
             if job_id == self._preview_job:
                 clip, rendered, image = value
                 if clip is None or clip.id == self.window.current_id():
-                    self.window.preview.set_clip(clip, rendered, image)
+                    preview = self.window.preview
+                    self.window.motion.transition(
+                        preview, lambda: preview.set_clip(clip, rendered, image)
+                    )
         elif name == "get":
             action = self._actions.pop(job_id, None)
             if action == "copy" and value is not None:
@@ -641,6 +668,8 @@ class ClipVaultApplication(QObject):
             "set_type",
         }:
             self.refresh_timer.start()
+            if name == "delete" and value:
+                self.window.notify(tr("Clip deleted."))
             if name == "clear":
                 self.window.notify(
                     tr(
@@ -668,6 +697,8 @@ class ClipVaultApplication(QObject):
                     tr("Could not save. Your text is still here; check storage and try again.")
                 )
                 return
+        if name == "preview" and job_id == self._preview_job:
+            self.window.preview.set_clip(None, "")
         if name == "search" and self._search_job and job_id == self._search_job[0]:
             self.window.search_busy = False
             self.window.load_more.setEnabled(True)
@@ -698,6 +729,29 @@ class ClipVaultApplication(QObject):
             "已暂停记录。" if settings.paused else "已恢复记录；暂停期间的内容不会补录。"
         )
 
+    def _refresh_startup_status(self, state):
+        if not self._stopping and state == Qt.ApplicationState.ApplicationActive:
+            self._startup_status()
+
+    def _open_startup_settings(self):
+        if not QDesktopServices.openUrl(QUrl("ms-settings:startupapps")):
+            self.window.notify(tr("Open Windows Settings → Apps → Startup."))
+
+    def _startup_status(self):
+        page = self.window.settings_page
+        warning = ""
+        if self.startup.available and self.settings.start_at_login:
+            try:
+                if self.startup.snapshot().value != startup_command():
+                    warning = tr("Startup path changed. Save settings to register this copy.")
+                elif self.startup.disabled_by_windows():
+                    warning = tr("Windows disabled ClipVault. Enable it in Startup apps.")
+            except OSError:
+                warning = tr("Could not read Windows startup settings.")
+        page.startup_status.setText(warning)
+        page.startup_status.setVisible(bool(warning))
+        return warning
+
     def save_settings(self, candidate: Settings):
         old = self.settings
         candidate = replace(candidate, paused=old.paused, mini_geometry=old.mini_geometry)
@@ -708,9 +762,13 @@ class ClipVaultApplication(QObject):
             candidate = replace(candidate, hotkey=parse_hotkey(candidate.hotkey).display)
             self.hotkeys.register(candidate.hotkey)
             changed_hotkey = candidate.hotkey != old.hotkey
-            if candidate.start_at_login != old.start_at_login:
-                startup_snapshot = self.startup.snapshot()
-                self.startup.set_enabled(candidate.start_at_login)
+            # A portable upgrade can move the executable without changing the preference.
+            if self.startup.available and (candidate.start_at_login or old.start_at_login):
+                previous = self.startup.snapshot()
+                expected = startup_command() if candidate.start_at_login else None
+                if previous.value != expected:
+                    startup_snapshot = previous
+                    self.startup.set_enabled(candidate.start_at_login)
             self.store.save(candidate)
         except (SettingsError, ValueError, HotkeyError, OSError) as error:
             rollback_failed = False
@@ -745,7 +803,8 @@ class ClipVaultApplication(QObject):
         current = self.window.current_id()
         if current is not None:
             self._preview(current)
-        self.window.notify("设置已保存并立即生效。")
+        warning = self._startup_status()
+        self.window.notify(warning or "设置已保存并立即生效。", persistent=bool(warning))
 
     def clear_history(self):
         answer = QMessageBox.question(
@@ -770,6 +829,7 @@ class ClipVaultApplication(QObject):
         if self._stopping:
             return
         self._stopping = True
+        self.application.applicationStateChanged.disconnect(self._refresh_startup_status)
         self._flush_pending_reuse(force=True)
         self.refresh_timer.stop()
         self.browser_refresh_timer.stop()

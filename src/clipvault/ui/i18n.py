@@ -6,6 +6,31 @@ from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QLineEdit, QWi
 
 # Source messages are also the English fallback. Keep placeholders identical.
 PAIRS = [
+    ("Clip deleted.", "记录已删除。"),
+    ("Windows startup apps", "打开 Windows 启动应用"),
+    ("Open Windows Settings → Apps → Startup.", "请打开 Windows 设置 → 应用 → 启动。"),
+    (
+        "Startup path changed. Save settings to register this copy.",
+        "启动路径已失效或变更。请在设置中点击“保存设置”更新路径。",
+    ),
+    (
+        "Windows disabled ClipVault. Enable it in Startup apps.",
+        "Windows 已禁用 ClipVault，请在“启动应用”中开启。",
+    ),
+    ("Could not read Windows startup settings.", "无法读取 Windows 启动设置。"),
+    ("Library", "资料库"),
+    ("Tools", "工具"),
+    ("Clear filters", "清除筛选"),
+    ("Oldest first · click for newest first", "最早优先，点击切换为最新优先"),
+    ("Search emoji…", "搜索表情…"),
+    ("No matching emoji", "没有匹配的表情"),
+    ("No favorites yet. Use the star to save a clip.", "还没有收藏。点击记录上的星标即可收藏。"),
+    ("No pins yet. Pin a clip to keep it at the top.", "还没有置顶记录。点击图钉即可置顶。"),
+    ("Copy text, an image or a file to see it here.", "复制文字、图片或文件后，记录会出现在这里。"),
+    ("{count:,} clips", "{count:,} 条记录"),
+    ("{loaded:,} of {count:,}", "已加载 {loaded:,} / {count:,}"),
+    ("Unpin", "取消置顶"),
+    ("Remove from favorites", "取消收藏"),
     (
         "Automatically clean copied text (zero-width artifacts and spaces)",
         "自动清理复制文本（零宽脏字符与特殊空格）",

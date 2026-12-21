@@ -7,7 +7,16 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header><div><strong>网页草稿</strong><p>断网或刷新后，找回未发出的文字</p></div><span class="badge">仅本地</span></header>
+  <header>
+    <svg aria-hidden="true" viewBox="0 0 32 32" width="34" height="34">
+      <rect width="32" height="32" rx="8" fill="#182236"/>
+      <g fill="none" stroke="#9eb7ff" stroke-width="1.8" stroke-linecap="round">
+        <rect x="8" y="8" width="16" height="19" rx="3"/>
+        <rect x="12" y="5" width="8" height="5" rx="2" fill="#9eb7ff"/>
+        <path d="M12 15h8m-8 4h6m-6 4h4"/>
+      </g>
+    </svg>
+    <div><strong>网页草稿</strong><p>断网或刷新后，找回未发出的文字</p></div><span class="badge">本机存储</span></header>
   <main>
     <section class="card settings">
       <label class="switch"><input id="enabled" type="checkbox"><span>自动保存已允许网站的草稿</span></label>
@@ -17,7 +26,7 @@
     <details class="card connection">
       <summary>连接 ClipVault <span id="sync-status" class="muted">未配对</span></summary>
       <p class="muted">在 ClipVault 的“浏览器草稿”中开启同步并复制配对码，粘贴到这里。无需配对也能在本扩展中找回草稿。</p>
-      <div class="pair"><input id="token" type="password" autocomplete="off" placeholder="粘贴配对码" aria-label="配对码"><button id="pair" type="button">连接</button></div>
+      <div class="pair"><input id="token" type="password" autocomplete="off" placeholder="粘贴配对码" aria-label="配对码"><button id="pair" class="primary" type="button">连接</button></div>
       <div class="pair-actions"><button id="sync" type="button">立即同步</button><button id="unpair" type="button">解除配对</button></div>
       <p id="pair-message" class="muted" role="status"></p>
     </details>

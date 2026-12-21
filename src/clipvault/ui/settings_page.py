@@ -3,7 +3,6 @@ from dataclasses import replace
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from clipvault.ui.controls import Toggle
 from clipvault.ui.icons import icon
 from clipvault.utils.settings import Settings
 
@@ -34,9 +34,44 @@ class SettingsPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         panel = QWidget()
+        panel.setObjectName("scrollBody")
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 12, 0)
         layout.setSpacing(18)
+
+        self.shortcut_panel = QComboBox()
+        self.shortcut_panel.addItem("Full window", "full")
+        self.shortcut_panel.addItem("Mini window", "compact")
+        self.hotkey = QLineEdit()
+        self.hotkey.setPlaceholderText("Ctrl+Shift+V")
+        self.hotkey.setMaxLength(80)
+        self.hotkey.setToolTip("Ctrl / Alt / Shift / Win + A–Z, 0–9, F1–F11 or navigation key")
+        self.startup = Toggle("Start in the system tray when Windows starts")
+        if sys.platform != "win32":
+            self.startup.setEnabled(False)
+            self.startup.setToolTip("Available on Windows only")
+        self.startup_status = QLabel()
+        self.startup_status.setProperty("i18nSkip", True)
+        self.startup_status.setObjectName("notice")
+        self.startup_status.setWordWrap(True)
+        self.startup_status.hide()
+        self.startup_settings = QPushButton("Windows startup apps")
+        self.startup_settings.setIcon(icon("external"))
+        self.startup_settings.setVisible(sys.platform == "win32")
+        self.quit_on_close = Toggle("Exit the app when the window is closed")
+        layout.addWidget(
+            self._section(
+                "Shortcuts & startup",
+                [
+                    ("Global shortcut", self.hotkey),
+                    ("Shortcut opens", self.shortcut_panel),
+                    ("", self.startup),
+                    ("", self.startup_status),
+                    ("", self.startup_settings),
+                    ("", self.quit_on_close),
+                ],
+            )
+        )
 
         self.theme = QComboBox()
         self.theme.addItem("Dark", "dark")
@@ -45,18 +80,15 @@ class SettingsPage(QWidget):
         self.language.addItem("Follow system", "system")
         self.language.addItem("简体中文", "zh_CN")
         self.language.addItem("English", "en")
-        self.reduce_motion = QCheckBox("Reduce motion (also respects Windows animation settings)")
-        self.shortcut_panel = QComboBox()
-        self.shortcut_panel.addItem("Full window", "full")
-        self.shortcut_panel.addItem("Mini window", "compact")
+        self.reduce_motion = Toggle("Reduce motion (also respects Windows animation settings)")
         self.font_size = QSpinBox()
         self.font_size.setRange(11, 20)
         self.font_size.setSuffix(" px")
         self.opacity = QSpinBox()
         self.opacity.setRange(65, 100)
         self.opacity.setSuffix(" %")
-        self.notifications = QCheckBox("Show a tray notification after copying")
-        self.auto_hide = QCheckBox("Hide quick panel when it loses focus")
+        self.notifications = Toggle("Show a tray notification after copying")
+        self.auto_hide = Toggle("Hide quick panel when it loses focus")
         appearance = self._section(
             "Appearance",
             [
@@ -74,8 +106,8 @@ class SettingsPage(QWidget):
         self.mini_opacity = QSpinBox()
         self.mini_opacity.setRange(40, 100)
         self.mini_opacity.setSuffix(" %")
-        self.mini_topmost = QCheckBox("Keep the mini window above other windows")
-        self.mini_glass = QCheckBox("Liquid glass appearance")
+        self.mini_topmost = Toggle("Keep the mini window above other windows")
+        self.mini_glass = Toggle("Liquid glass appearance")
         mini_hint = QLabel(
             "Drag anywhere to move; drag edges to resize. Windows 11 Acrylic blur is used "
             "when supported; other systems use translucent glass styling."
@@ -94,35 +126,14 @@ class SettingsPage(QWidget):
             )
         )
 
-        self.hotkey = QLineEdit()
-        self.hotkey.setPlaceholderText("Ctrl+Shift+V")
-        self.hotkey.setMaxLength(80)
-        self.hotkey.setToolTip("Ctrl / Alt / Shift / Win + A–Z, 0–9, F1–F11 or navigation key")
-        self.startup = QCheckBox("Start in the system tray when Windows starts")
-        if sys.platform != "win32":
-            self.startup.setEnabled(False)
-            self.startup.setToolTip("Available on Windows only")
-        self.quit_on_close = QCheckBox("Exit the app when the window is closed")
-        layout.addWidget(
-            self._section(
-                "Shortcuts & startup",
-                [
-                    ("Global shortcut", self.hotkey),
-                    ("Shortcut opens", self.shortcut_panel),
-                    ("", self.startup),
-                    ("", self.quit_on_close),
-                ],
-            )
-        )
-
         self.max_history = QSpinBox()
         self.max_history.setRange(100, 100_000)
         self.max_history.setSingleStep(100)
         self.retention = QComboBox()
         for days in (0, 7, 30, 90):
             self.retention.addItem("Never" if days == 0 else f"{days} days", days)
-        self.sensitive = QCheckBox("Skip recognizable passwords, private keys and API tokens")
-        self.clean_text = QCheckBox(
+        self.sensitive = Toggle("Skip recognizable passwords, private keys and API tokens")
+        self.clean_text = Toggle(
             "Automatically clean copied text (zero-width artifacts and spaces)"
         )
         self.clean_hint = QLabel(
@@ -131,8 +142,8 @@ class SettingsPage(QWidget):
         )
         self.clean_hint.setWordWrap(True)
         self.clean_hint.setObjectName("muted")
-        self.capture_images = QCheckBox("Save copied images locally (no sensitive-image detection)")
-        self.capture_files = QCheckBox("Record copied file paths only; never read file contents")
+        self.capture_images = Toggle("Save copied images locally (no sensitive-image detection)")
+        self.capture_files = Toggle("Record copied file paths only; never read file contents")
         layout.addWidget(
             self._section(
                 "Privacy & history",
@@ -192,10 +203,22 @@ class SettingsPage(QWidget):
         layout.setContentsMargins(17, 15, 17, 16)
         label = QLabel(title)
         label.setObjectName("sectionTitle")
-        layout.addWidget(label)
+        heading = QHBoxLayout()
+        symbol = QLabel()
+        glyph = {
+            "Appearance": "palette",
+            "Shortcuts & startup": "keyboard",
+            "Privacy & history": "shield",
+            "Mini window": "mini",
+        }[title]
+        symbol.setPixmap(icon(glyph, "#408ed6").pixmap(21, 21))
+        heading.addWidget(symbol)
+        heading.addWidget(label, 1)
+        layout.addLayout(heading)
+        layout.addSpacing(6)
         form = QFormLayout()
         form.setHorizontalSpacing(25)
-        form.setVerticalSpacing(12)
+        form.setVerticalSpacing(8)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for text, widget in rows:
             if text:

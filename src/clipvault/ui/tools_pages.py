@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -37,7 +39,10 @@ class StatisticsPage(QWidget):
         ):
             self.period.addItem(title, days)
         self.period.currentIndexChanged.connect(self.refresh_requested)
-        layout.addWidget(self.period)
+        commands = QHBoxLayout()
+        commands.addWidget(self.period)
+        commands.addStretch()
+        layout.addLayout(commands)
         grid = QGridLayout()
         grid.setSpacing(12)
         self.values = {}
@@ -56,13 +61,22 @@ class StatisticsPage(QWidget):
             card.setObjectName("privacyCard")
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(16, 12, 16, 12)
-            card_layout.addWidget(QLabel(title))
+            header = QHBoxLayout()
+            glyph = QLabel()
+            glyph.setPixmap(
+                icon(
+                    ("copy", "history", "text", "lines", "emoji", "image", "folder")[i], "#398ad7"
+                ).pixmap(20, 20)
+            )
+            header.addWidget(glyph)
+            header.addWidget(QLabel(title), 1)
+            card_layout.addLayout(header)
             value = QLabel("0")
-            value.setObjectName("heading")
+            value.setObjectName("metric")
             value.setProperty("i18nSkip", True)
             self.values[key] = value
             card_layout.addWidget(value)
-            grid.addWidget(card, i // 2, i % 2)
+            grid.addWidget(card, i // 2, i % 2, 1, 2 if i == 6 else 1)
         layout.addLayout(grid)
         self.note = QLabel(
             "Counts start with this version. Paused and filtered copies are excluded.\n"
@@ -76,16 +90,17 @@ class StatisticsPage(QWidget):
         self.refresh = QPushButton("Refresh statistics")
         self.refresh.setIcon(icon("refresh"))
         self.refresh.clicked.connect(self.refresh_requested)
-        layout.addWidget(self.refresh)
+        commands.addWidget(self.refresh)
         self.reset = QPushButton("Reset statistics…")
         self.reset.setObjectName("danger")
         self.reset.clicked.connect(self.reset_requested)
-        layout.addWidget(self.reset)
+        commands.addWidget(self.reset)
         layout.addStretch()
         # Large system fonts and short windows must not clip the bottom controls.
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         panel = QWidget()
+        panel.setObjectName("scrollBody")
         panel.setLayout(layout)
         outer = QVBoxLayout()
         outer.setContentsMargins(0, 0, 0, 0)
@@ -124,9 +139,21 @@ class EmojiPage(QWidget):
         hint = QLabel("Click an emoji to copy. It is saved in history when recording is active.")
         hint.setObjectName("muted")
         hint.setWordWrap(True)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search emoji…")
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icon("search"), QLineEdit.ActionPosition.LeadingPosition)
+        layout.addWidget(self.search)
         layout.addWidget(hint)
+        self.empty = QLabel("No matching emoji")
+        self.empty.setObjectName("muted")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.hide()
+        layout.addWidget(self.empty)
         panel = QWidget()
-        grid = QGridLayout(panel)
+        panel.setObjectName("scrollBody")
+        self.grid = grid = QGridLayout(panel)
+        grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         grid.setSpacing(8)
         self.buttons = []
         families = set(QFontDatabase.families())
@@ -147,7 +174,7 @@ class EmojiPage(QWidget):
         for i, (emoji, name) in enumerate(EMOJI):
             button = QPushButton(emoji)
             button.setProperty("i18nSkip", True)
-            button.setMinimumSize(48, 48)
+            button.setMinimumSize(48, 65)
             button._emoji = emoji
             button._emoji_supported = emoji_glyphs_available(emoji, self.emoji_font)
             display = emoji
@@ -174,13 +201,27 @@ class EmojiPage(QWidget):
             button.clicked.connect(lambda checked=False, text=emoji: self.copy_requested.emit(text))
             grid.addWidget(button, i // 8, i % 8)
             self.buttons.append((button, name))
+        self.search.textChanged.connect(self._filter)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
         layout.addWidget(scroll, 1)
 
+    def _filter(self):
+        query = self.search.text().strip().casefold()
+        count = 0
+        for button, name in self.buttons:
+            self.grid.removeWidget(button)
+            visible = query in f"{name} {tr(name)} {button._emoji}".casefold()
+            button.setVisible(visible)
+            if visible:
+                self.grid.addWidget(button, count // 8, count % 8)
+                count += 1
+        self.empty.setVisible(not count)
+
     def retranslate(self):
         translate_widgets(self)
+        self._filter()
         for button, name in self.buttons:
             if not button._emoji_supported:
                 button.setText(
