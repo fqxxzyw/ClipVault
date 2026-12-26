@@ -30,7 +30,6 @@ class ManualEntryDialog(ClipDialog):
     def __init__(self, parent=None, clip: Clip | None = None, *, email_mode=False):
         caption = "Edit clip" if clip else "New email" if email_mode else "New clip"
         super().__init__(parent, tr(caption), "email" if email_mode else "edit")
-        self.setMinimumSize(470, 420)
         self.resize(600, 530 if not email_mode else 560)
         self.clip = clip
         self._busy = False
@@ -133,6 +132,7 @@ class ManualEntryDialog(ClipDialog):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             buttons.addWidget(button)
         self.body.addLayout(buttons)
+        buttons.addStrut(max(self.save.sizeHint().height(), self.save_copy.sizeHint().height()))
 
         if clip:
             self.title.setText(clip.title)
@@ -151,7 +151,6 @@ class ManualEntryDialog(ClipDialog):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(button.click)
         self._detect()
-        self.setMinimumWidth(max(470, self.minimumSizeHint().width()))
         self.title.setFocus()
 
     def eventFilter(self, watched, event):
@@ -226,10 +225,7 @@ class ManualEntryDialog(ClipDialog):
             error = "Remove the saved password before changing the email address."
         elif self._email_mode and text.strip() and not self._address:
             error = "Enter one valid email address."
-        if error:
-            self.show_error(tr(error))
-        else:
-            self.error.hide()
+        self.show_error(tr(error) if error else "")
         enabled = decision.allowed and not (error or self._busy)
         self.save.setEnabled(enabled)
         self.save_copy.setEnabled(enabled)
@@ -270,7 +266,10 @@ class ManualEntryDialog(ClipDialog):
 
     def show_error(self, message):
         self.error.setText(message)
-        self.error.show()
+        self.error.setVisible(bool(message))
+        # Both the password section and wrapped validation text can appear while typing.
+        width = max(470, self.minimumSizeHint().width())
+        self.setMinimumSize(width, max(420, self.body.minimumHeightForWidth(width)))
 
     def reject(self):
         if not self._busy:

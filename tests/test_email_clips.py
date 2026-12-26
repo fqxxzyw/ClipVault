@@ -238,6 +238,25 @@ def fake_dpapi(monkeypatch):
     return store
 
 
+@pytest.mark.parametrize("language", ["zh_CN", "en"])
+def test_small_editor_fits_password_and_warning_at_max_font(app, qtbot, fake_dpapi, language):
+    app.save_settings(replace(app.settings, language=language, font_size=20))
+    app.database.submit("capture", (ADDRESS, utc_now()))
+    qtbot.waitUntil(lambda: app.window.preview.clip is not None)
+    app._show_manual_entry(replace(app.window.preview.clip, has_password=True))
+    d = app._manual_dialog
+    d.resize(d.minimumSize())
+    d.editor.setPlainText("other@example.com")
+    qtbot.waitUntil(d.error.isVisible)
+    d.layout().activate()
+    assert d.editor.geometry().bottom() < d.account.y()
+    assert d.password.geometry().bottom() < d.account.height()
+    assert d.error.height() >= d.error.heightForWidth(d.error.width())
+    assert d.error.geometry().bottom() < d.save_copy.y()
+    assert d.save_copy.height() >= d.save_copy.minimumSizeHint().height()
+    d.reject()
+
+
 def test_editor_and_password_lifecycle(app, qtbot, qapp, fake_dpapi):
     w = app.window
     app.save_settings(
