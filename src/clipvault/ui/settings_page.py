@@ -159,9 +159,9 @@ class SettingsPage(QWidget):
             )
         )
         hint = QLabel(
-            "Favorites and pinned clips survive cleanup and Clear history.\n"
+            "Cleanup keeps favorites, pins and accounts with passwords.\n"
             "Secret detection is a heuristic. Pause recording before copying secrets.\n"
-            "Data stays on this device. SQLite storage is not encrypted."
+            "Only dedicated email passwords are encrypted by Windows."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)

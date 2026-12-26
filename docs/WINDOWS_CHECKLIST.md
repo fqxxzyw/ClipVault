@@ -75,3 +75,13 @@ Remove-Item Env:QT_QPA_PLATFORM
 - Windows 11 系统圆角、深色标题栏、Mica/Acrylic 实际呈现；Windows 10 回退外观与关闭玻璃正确。
 - 页面滑动/渐显和玻璃高光无卡顿，系统/应用减少动效关闭动画，空闲无持续刷新。
 - HTML 静态/源码切换、C#/C++/TypeScript 等自动识别和手动选择；网络资源不加载，脚本不执行。
+
+## Titled clips and email accounts
+
+Use an isolated profile and synthetic test values. Keep personal passwords out of tests and screenshots.
+
+- [ ] Try light and dark themes on Windows 10 and 11 at 100%, 125% and 150% scaling. Open the editor from both windows. Check for a single caption with no white strip, working drag, resize, maximize, restore, Esc and close. Repeat with Details.
+- [ ] Open a copy of a v5 profile and verify legacy email detection, flags, titles, body-only copies and multi-term search after editing.
+- [ ] Create an email with a test password, restart and try Copy email and Copy password. Test replacement, removal, cancellation of deletion, and ordinary cleanup.
+- [ ] Check that Win+V and ClipVault do not retain the password. Check timed clearing, normal exit, and replacing the clipboard within 30 seconds. Keep the replacement.
+- [ ] Start with the real Windows Qt platform for opt-in desktop tests. Check the native caption bits and the registered clipboard exclusion format.

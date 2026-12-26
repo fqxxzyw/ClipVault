@@ -117,12 +117,12 @@ PAIRS = [
         "跳过可识别的密码、私钥和 API Token",
     ),
     (
-        "Favorites and pinned clips survive cleanup and Clear history.\n"
+        "Cleanup keeps favorites, pins and accounts with passwords.\n"
         "Secret detection is a heuristic. Pause recording before copying secrets.\n"
-        "Data stays on this device. SQLite storage is not encrypted.",
-        "收藏和置顶内容不会被自动清理或清空历史删除。\n"
+        "Only dedicated email passwords are encrypted by Windows.",
+        "自动清理和清空历史会保留收藏、置顶和已保存密码的邮箱。\n"
         "敏感检测无法识别所有秘密；复制敏感信息前请暂停记录。\n"
-        "数据只存于此设备，SQLite 数据库未加密。",
+        "数据只保存在本机，只有单独填写的邮箱密码由 Windows 加密。",
     ),
     ("Open data folder", "打开数据目录"),
     ("Clear ordinary history…", "清空普通历史…"),
@@ -470,6 +470,83 @@ PAIRS += [
     ),
 ]
 PAIRS += [("Auto detect", "自动识别")]
+PAIRS += [
+    ("New email", "新建邮箱"),
+    ("Email", "邮箱"),
+    ("Email address", "邮箱地址"),
+    ("Open email", "打开邮箱"),
+    ("Email password", "邮箱密码"),
+    ("Edit clip", "编辑内容"),
+    ("Title", "标题"),
+    ("Title (optional)", "标题（可选）"),
+    ("Body", "正文"),
+    ("Enter an email address…", "输入邮箱地址，如 name@example.com"),
+    ("Write or paste text or an email address…", "输入或粘贴正文。识别到邮箱后，可单独保存密码。"),
+    ("Password", "密码"),
+    ("Password (optional)", "输入密码（可选）"),
+    ("New password (leave blank to keep)", "输入新密码，留空保留原密码"),
+    ("Remove password on save", "保存时移除密码"),
+    ("Copy the body only", "仅复制正文"),
+    (
+        "Title and body are unencrypted. Enter passwords in the separate field.",
+        "标题和正文以明文保存在本机。密码请填入单独的密码栏。",
+    ),
+    (
+        "Password storage requires Windows. Title and body are unencrypted.",
+        "密码功能仅适用于 Windows，标题和正文未加密。",
+    ),
+    (
+        "Windows encrypts only the password. Only the body is copied.",
+        "仅密码由当前 Windows 账户加密保护。“保存并复制”只复制正文。",
+    ),
+    (
+        "Move the password out of the title or body and into the password field.",
+        "请从标题或正文中移除密码，改填到独立的密码栏。",
+    ),
+    (
+        "Remove the saved password before changing the email address.",
+        "更改邮箱地址前，请先勾选“保存时移除密码”。",
+    ),
+    ("Enter one valid email address.", "请输入一个有效的邮箱地址。"),
+    (
+        "Windows could not encrypt this password. Nothing was saved.",
+        "Windows 无法加密密码，本次未保存。",
+    ),
+    ("Copy email", "复制邮箱"),
+    ("Copy body", "复制正文"),
+    ("Copy password", "复制密码"),
+    ("Add password", "添加密码"),
+    ("Change password", "修改密码"),
+    ("Password encrypted", "密码已加密"),
+    ("Windows only", "仅限 Windows"),
+    ("Passwords are protected by your Windows account.", "密码由当前 Windows 账户加密保护"),
+    ("Password storage requires Windows.", "密码功能仅适用于 Windows"),
+    ("No password saved", "暂未保存密码"),
+    ("Copied passwords clear after 30 seconds.", "复制的密码将在 30 秒后自动清除"),
+    (
+        "Copy an email address or choose New email to add an account.",
+        "复制一个邮箱地址，或点击“新建邮箱”添加账号。",
+    ),
+    (
+        "Could not unlock this password. Check your Windows account.",
+        "无法解密密码，请确认当前 Windows 账户。",
+    ),
+    (
+        "Password copied. Clears in 30 seconds unless replaced.",
+        "密码已复制，30 秒后自动清除，不影响后续复制。",
+    ),
+    ("Delete this email and its saved password?", "确定删除这条邮箱记录及其密码吗？"),
+    ("This cannot be undone.", "删除后无法恢复。"),
+    (
+        "This body already exists. Edit the existing clip to avoid overwriting it.",
+        "已有相同正文，请直接编辑原记录，以免覆盖已有内容。",
+    ),
+    (
+        "Clear ordinary clips? Favorites, pins and saved passwords will be kept.",
+        "确定清空普通历史吗？收藏、置顶和已保存密码的邮箱会保留。",
+    ),
+    ("Search titles and content…", "搜索标题、正文或邮箱…"),
+]
 ZH = dict(PAIRS)
 EN = {zh: en for en, zh in PAIRS}
 _language = "en"

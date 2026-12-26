@@ -4,7 +4,6 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QFont, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -18,18 +17,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from clipvault.core import passwords
+from clipvault.core.classifier import email_address
 from clipvault.core.languages import CODE_LABELS
 from clipvault.database.models import TYPE_LABELS, Clip
 from clipvault.services.html_preview import static_html
 from clipvault.services.markdown import MARKDOWN_FEATURES, LocalDocument
 from clipvault.services.preview import PREVIEW_LIMIT
-from clipvault.ui.controls import colors
+from clipvault.ui.controls import SingleLineLabel, colors
+from clipvault.ui.dialog import ClipDialog
 from clipvault.ui.i18n import tr
 from clipvault.ui.icons import icon
 
 
 class PreviewPanel(QWidget):
     copy_requested = Signal()
+    edit_requested = Signal()
+    password_edit_requested = Signal()
+    password_copy_requested = Signal()
+    email_copy_requested = Signal()
     favorite_requested = Signal()
     pin_requested = Signal()
     delete_requested = Signal()
@@ -43,7 +49,7 @@ class PreviewPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("preview")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setMinimumWidth(275)
+        self.setMinimumWidth(295)
         self.clip: Clip | None = None
         self.rendered = ""
         self.image = None
@@ -51,9 +57,10 @@ class PreviewPanel(QWidget):
         layout.setContentsMargins(18, 17, 18, 16)
         layout.setSpacing(8)
         title_row = QHBoxLayout()
-        title = QLabel("Preview")
-        title.setObjectName("sectionTitle")
-        title_row.addWidget(title)
+        self.heading = QLabel("Preview")
+        self.heading.setObjectName("sectionTitle")
+        self.heading.setProperty("i18nSkip", True)
+        title_row.addWidget(self.heading)
         title_row.addStretch()
         self.language = QComboBox()
         self.language.addItem("Auto detect", "auto")
@@ -81,6 +88,9 @@ class PreviewPanel(QWidget):
         divider.setObjectName("divider")
         divider.setFixedHeight(1)
         layout.addWidget(divider)
+        self.note_title = SingleLineLabel("noteTitle")
+        layout.addWidget(self.note_title)
+        self._create_account_panel(layout)
         self.empty_icon = QLabel()
         self.empty_icon.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
         layout.addWidget(self.empty_icon, 1)
@@ -126,7 +136,12 @@ class PreviewPanel(QWidget):
         self.copy = QPushButton("Copy to clipboard")
         self.copy.setObjectName("primary")
         self.copy.clicked.connect(self._copy)
-        layout.addWidget(self.copy)
+        actions = QHBoxLayout()
+        actions.addWidget(self.copy, 1)
+        actions.addWidget(self.password_copy, 1)
+        layout.addLayout(actions)
+        self.edit = QPushButton()
+        self.edit.clicked.connect(self.edit_requested)
         self.favorite = QPushButton("Favorite")
         self.favorite.setCheckable(True)
         self.favorite.setProperty("i18nSkip", True)
@@ -140,7 +155,7 @@ class PreviewPanel(QWidget):
         self.delete = QPushButton("Delete")
         self.delete.setObjectName("danger")
         self.delete.clicked.connect(self.delete_requested)
-        for button in (self.favorite, self.pin, self.details, self.delete):
+        for button in (self.edit, self.favorite, self.pin, self.details, self.delete):
             button.setProperty("flatTool", True)
             button.setProperty("i18nSkip", True)
             button.setFixedSize(32, 32)
@@ -150,15 +165,104 @@ class PreviewPanel(QWidget):
         self.copy.setMinimumHeight(26)
         self.hint = QLabel("Enter to copy  ·  ↑↓ to browse")
         self.hint.setObjectName("status")
+        self.hint.setProperty("i18nSkip", True)
+        self.hint.setWordWrap(True)
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.hint)
         self.set_clip(None, "")
+
+    def _create_account_panel(self, layout):
+        self.account = QFrame()
+        self.account.setObjectName("account")
+        rows = QVBoxLayout(self.account)
+        rows.setContentsMargins(12, 10, 12, 10)
+        rows.setSpacing(9)
+        self.address = SingleLineLabel("accountValue", Qt.TextElideMode.ElideMiddle)
+        self.email_copy = QPushButton()
+        self.email_copy.clicked.connect(self.email_copy_requested)
+        self.password_copy = QPushButton()
+        self.password_copy.clicked.connect(self.password_copy_requested)
+        self.password_edit = QPushButton()
+        self.password_edit.clicked.connect(self.password_edit_requested)
+        for button in (self.email_copy, self.password_copy, self.password_edit):
+            button.setObjectName("accountAction")
+            button.setProperty("i18nSkip", True)
+        self.mail_icon = QLabel()
+        self.lock_icon = QLabel()
+        mail = QHBoxLayout()
+        mail.addWidget(self.mail_icon)
+        mail.addWidget(self.address, 1)
+        mail.addWidget(self.email_copy)
+        rows.addLayout(mail)
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFixedHeight(1)
+        rows.addWidget(divider)
+        lock = QHBoxLayout()
+        lock.addWidget(self.lock_icon)
+        self.password_status = SingleLineLabel("muted")
+        lock.addWidget(self.password_status, 1)
+        lock.addWidget(self.password_edit)
+        rows.addLayout(lock)
+        self.password_copy.setObjectName("copySecret")
+        layout.addWidget(self.account)
+        self.account_space = QWidget()
+        layout.addWidget(self.account_space, 1)
+
+    def _set_account(self, clip):
+        address = email_address(clip.content) if clip and clip.content_type == "email" else ""
+        self.account.setVisible(bool(address))
+        self.address.setText(address)
+        standalone = bool(address and clip.content.strip() == address)
+        self.account_space.setVisible(standalone)
+        self.password_copy.setVisible(bool(address and clip.has_password))
+        self.heading.setText(tr("Email" if address else "Preview"))
+        self.hint.setText(tr("Enter to copy  ·  ↑↓ to browse"))
+        if address:
+            c = colors()
+            self.mail_icon.setPixmap(icon("email", c["accent"]).pixmap(18, 18))
+            self.lock_icon.setPixmap(icon("lock", c["accent"]).pixmap(18, 18))
+            self.email_copy.setVisible(not standalone)
+            self.email_copy.setText(tr("Copy email"))
+            self.password_edit.setText(
+                tr("Change password" if clip.has_password else "Add password")
+            )
+            self.password_edit.setToolTip(
+                tr("Change password" if clip.has_password else "Add password")
+            )
+            self.password_edit.setAccessibleName(self.password_edit.toolTip())
+            self.password_edit.setIcon(icon("edit" if clip.has_password else "add", c["text"]))
+            self.password_copy.setText(tr("Copy password"))
+            self.password_copy.setEnabled(passwords.available())
+            self.password_edit.setEnabled(passwords.available() or clip.has_password)
+            for button in (self.email_copy, self.password_copy):
+                button.setIcon(icon("copy", c["text"]))
+                button.setAccessibleName(button.text())
+            if not passwords.available():
+                status = "Windows only"
+            elif clip.has_password:
+                status = "Password encrypted"
+            else:
+                status = "No password saved"
+            self.password_status.setText(tr(status))
+            if clip.has_password:
+                self.hint.setText(tr("Copied passwords clear after 30 seconds."))
+            else:
+                self.hint.setText(
+                    tr(
+                        "Passwords are protected by your Windows account."
+                        if passwords.available()
+                        else "Password storage requires Windows."
+                    )
+                )
+        return standalone
 
     def update_icons(self):
         c = colors()
         self.copy.setIcon(icon("copy", c["on_accent"]))
         self.empty_icon.setPixmap(icon("clipboard", c["accent"], 54).pixmap(54, 54))
         for button, glyph, label in (
+            (self.edit, "edit", "Edit clip"),
             (
                 self.favorite,
                 "star",
@@ -176,7 +280,7 @@ class PreviewPanel(QWidget):
                 else c["text"]
             )
             button.setIcon(icon(glyph, ink))
-            button.setToolTip(tr(label))
+            button.setToolTip(tr(label) + ("  ·  Ctrl+E" if button is self.edit else ""))
             button.setAccessibleName(tr(label))
 
     def begin_loading(self):
@@ -188,12 +292,18 @@ class PreviewPanel(QWidget):
         self.clip = clip
         self.rendered = rendered
         self.image = image
+        standalone = self._set_account(clip)
+        self.note_title.setText(clip.title if clip else "")
+        self.note_title.setVisible(bool(clip and clip.title))
+        self.edit.setVisible(clip is not None and clip.content_type not in {"files", "image"})
         self.image_view.setVisible(clip is not None and clip.content_type == "image")
         self.files_view.setVisible(clip is not None and clip.content_type == "files")
-        self.browser.setVisible(clip is not None and clip.content_type not in {"image", "files"})
+        self.browser.setVisible(
+            clip is not None and not standalone and clip.content_type not in {"image", "files"}
+        )
         self.empty_text.setVisible(clip is None)
         self.empty_icon.setVisible(clip is None)
-        self.meta.setVisible(clip is not None)
+        self.meta.setVisible(clip is not None and clip.content_type != "email")
         self.hint.setVisible(clip is not None)
         self.copy.setVisible(clip is not None)
         self._update_image()
@@ -206,14 +316,19 @@ class PreviewPanel(QWidget):
         for button in (self.copy, self.favorite, self.pin, self.details, self.delete):
             button.setEnabled(clip is not None)
         self.special.hide()
-        self.copy.setText(
-            tr("Copy paths" if clip and clip.content_type == "files" else "Copy to clipboard")
-        )
+        copy_label = "Copy to clipboard"
+        if standalone:
+            copy_label = "Copy email"
+        elif clip and clip.content_type == "files":
+            copy_label = "Copy paths"
+        elif clip and (clip.title or clip.content_type == "email"):
+            copy_label = "Copy body"
+        self.copy.setText(tr(copy_label))
         self.copy.setAccessibleName(self.copy.text())
         self.md_controls.setVisible(clip is not None and clip.content_type in {"markdown", "html"})
         self.md_copy.setVisible(clip is not None and clip.content_type == "markdown")
         self.language.setVisible(
-            clip is not None and clip.content_type not in {"image", "files", "url"}
+            clip is not None and clip.content_type not in {"image", "files", "url", "email"}
         )
         self.language.setEnabled(clip is not None)
         if clip is not None:
@@ -313,7 +428,13 @@ class PreviewPanel(QWidget):
         return super().eventFilter(watched, event)
 
     def _copy(self):
-        if self.clip and self.clip.content_type == "markdown":
+        if (
+            self.clip
+            and self.clip.content_type == "email"
+            and self.clip.content.strip() == self.address.text()
+        ):
+            self.email_copy_requested.emit()
+        elif self.clip and self.clip.content_type == "markdown":
             self.markdown_copy_requested.emit(self.md_copy.currentData())
         else:
             self.copy_requested.emit()
@@ -330,10 +451,17 @@ class PreviewPanel(QWidget):
         if self.clip is None:
             return
         clip = self.clip
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Clip details — ClipVault"))
+        dialog = ClipDialog(self, tr("Clip details — ClipVault"), "info")
+        dialog.setMinimumSize(420, 320)
         dialog.resize(740, 540)
-        layout = QVBoxLayout(dialog)
+        layout = dialog.body
+        if clip.title:
+            title = QLabel()
+            title.setTextFormat(Qt.TextFormat.PlainText)
+            title.setText(clip.title)
+            title.setWordWrap(True)
+            title.setObjectName("sectionTitle")
+            layout.addWidget(title)
         details = QLabel(
             tr(TYPE_LABELS[clip.content_type])
             + " · "
@@ -360,3 +488,4 @@ class PreviewPanel(QWidget):
         close.clicked.connect(dialog.accept)
         layout.addWidget(close)
         dialog.exec()
+        dialog.deleteLater()

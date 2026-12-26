@@ -38,6 +38,7 @@ PALETTES = {
     },
 }
 TYPE_COLORS = {
+    "email": "#66d7c0",
     "text": "#8d9fbd",
     "url": "#59c7bf",
     "python": "#f1c16d",
@@ -80,6 +81,19 @@ def apply_theme(application, theme: str, font_size: int):
         QWidget {{ font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans CJK SC', 'Noto Sans', sans-serif; font-size: {font_size}px;
                    color: {c["text"]}; }}
         QMainWindow, QDialog {{ background: {c["bg"]}; }}
+        QDialog#clipDialog {{ background: {c["bg"]}; border: 0; }}
+        QLabel#dialogTitle {{ font-size: {max(18, font_size + 4)}px; font-weight: 600; }}
+        QLabel#fieldLabel {{ font-weight: 600; }}
+        QLineEdit#entryTitle {{ font-size: {font_size + 3}px; font-weight: 600; padding: 9px 12px; }}
+        QLineEdit#entryTitle:focus {{ border-bottom-color: {c["accent"]}; }}
+        QLabel#accountLabel {{ color: {c["accent"]}; font-weight: 600; }}
+        QFrame#account {{ background: {c["bg"]}; border-radius: 8px; }}
+        QLabel#noteTitle {{ font-size: {font_size + 6}px; font-weight: 600; }}
+        QLabel#accountValue {{ font-size: {font_size + 2}px; font-weight: 600; }}
+        QPushButton#accountAction {{ padding: 5px 8px; font-size: {min(font_size, 14)}px; }}
+        QPushButton#copySecret {{ padding: 7px 8px; border-color: {c["accent"]}; font-weight: 600; }}
+        QPushButton#copySecret:hover {{ background: {c["selected"]}; }}
+        QPushButton#accountAction:hover {{ border-color: {c["accent"]}; color: {c["accent"]}; }}
         QWidget#root {{ background: {c["bg"]}; border: 0; }}
         QWidget#workspace {{ background: transparent; }}
         QWidget#miniWindow, QWidget#miniHeader {{ background: transparent; }}
@@ -98,7 +112,7 @@ def apply_theme(application, theme: str, font_size: int):
         QWidget#scrollBody {{ background: {c["bg"]}; }}
         QFrame#divider {{ background: {c["border"]}; border: 0; }}
         QFrame#commands {{ background: {c["panel"]}; border: 1px solid {c["border"]}; border-radius: 8px; }}
-        QPushButton[flatTool="true"] {{ background: transparent; border-color: transparent; padding: 5px; }}
+        QPushButton[flatTool="true"] {{ min-height: 0; background: transparent; border-color: transparent; padding: 5px; }}
         QPushButton[flatTool="true"]:hover {{ background: {c["hover"]}; }}
         QPushButton[flatTool="true"]:checked {{ background: {c["selected"]}; color: {c["accent"]}; }}
         QPushButton[flatTool="true"]:focus {{ border-color: {c["accent"]}; }}

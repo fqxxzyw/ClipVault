@@ -110,3 +110,32 @@ def test_windows_native_hotkey_message_delivery(real_desktop, qtbot):
             )
     finally:
         manager.close()
+
+
+def test_windows_email_frame_and_clipboard_exclusion(real_desktop, qtbot, tmp_path):
+    from ctypes import wintypes
+
+    from clipvault.core.clipboard import EXCLUDE_FORMAT
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = wintypes.LONG
+    controller = ClipVaultApplication(real_desktop, tmp_path, no_tray=True, enable_hotkey=False)
+    try:
+        controller.window.new_clip.click()
+        dialog = controller._manual_dialog
+        qtbot.waitUntil(dialog.isVisible)
+        style = user32.GetWindowLongW(int(dialog.winId()), -16)
+        assert style and (style & 0x00C00000) == 0  # WS_CAPTION
+        dialog.reject()
+        controller.clipboard.copy_password("ClipVault synthetic desktop test")
+        marker = user32.RegisterClipboardFormatW(EXCLUDE_FORMAT)
+        assert marker and user32.IsClipboardFormatAvailable(marker)
+        assert not controller.window.model.items
+        controller.clipboard.clear_password()
+        assert not real_desktop.clipboard().text()
+    finally:
+        controller.shutdown()
+        controller.window.deleteLater()

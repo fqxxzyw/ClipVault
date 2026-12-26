@@ -1,8 +1,10 @@
 """Small Fluent controls with native Qt keyboard and accessibility behavior."""
 
+from html import escape
+
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QCheckBox, QToolButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QSizePolicy, QToolButton
 
 from clipvault.ui.icons import icon
 from clipvault.ui.motion import system_reduces_motion
@@ -135,3 +137,27 @@ class Toggle(QCheckBox):
             if self.hasFocus():
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), 12, 12)
+
+
+class SingleLineLabel(QLabel):
+    """Display a long title/address without forcing neighbouring controls off-screen."""
+
+    def __init__(self, name, mode=Qt.TextElideMode.ElideRight):
+        super().__init__()
+        self.setObjectName(name)
+        self.setProperty("i18nSkip", True)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.mode = mode
+
+    def setText(self, value):
+        super().setText(value)
+        self.setToolTip(f"<qt>{escape(value)}</qt>" if value else "")
+
+    def paintEvent(self, event):
+        if self.fontMetrics().horizontalAdvance(self.text()) <= self.width():
+            return super().paintEvent(event)
+        with QPainter(self) as painter:
+            painter.setPen(self.palette().windowText().color())
+            text = self.fontMetrics().elidedText(self.text(), self.mode, self.width())
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter, text)

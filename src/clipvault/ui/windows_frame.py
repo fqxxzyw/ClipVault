@@ -10,6 +10,7 @@ def frame_attributes(*, dark: bool, glass: bool, mini: bool, build: int):
     values = [(20, int(dark))]  # DWMWA_USE_IMMERSIVE_DARK_MODE
     if build >= 22000:
         values.append((33, 2))  # DWMWA_WINDOW_CORNER_PREFERENCE / DWMWCP_ROUND
+        values.append((34, 0xFFFFFFFE))  # DWMWA_BORDER_COLOR / DWMWA_COLOR_NONE
     if build >= 22621:
         values.append((38, 3 if glass and mini else 2 if glass else 1))
     return values

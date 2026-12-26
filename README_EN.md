@@ -15,6 +15,17 @@ Current release: [**0.6.1 Preview 1**](https://github.com/fqxxzyw/ClipVault/rele
 
 See the [browser extension setup and privacy guide](docs/BROWSER_DRAFTS.md).
 
+## Titled clips and email accounts in 0.7.0 development builds
+
+Use **Ctrl+N** in either window. Enter an optional title, press Enter to move to the body, then press **Ctrl+S** to save or **Ctrl+Enter** to save and copy only the body. Edit an existing text clip with the pencil or **Ctrl+E**. Search terms can span title and body. Recopying the same content preserves its title.
+
+Open **Email** in the sidebar to see addresses from plain text or choose **New email**. A single unambiguous address enables a dedicated password field. Select an existing email to add a password or copy the address and password separately. Leave the new password blank to keep the old one, or check the removal option and save. In the mini window, right-click an email to open it.
+
+[Editor](screenshots/notes-editor.png) · [Email actions](screenshots/email-actions.png) · Captured with Qt offscreen on Linux, using sample data and simulated Windows password availability.
+
+**Upgrade**. First use upgrades schema v5 to v6 and rebuilds the search index. Existing plain-text addresses are recognized, preserving clips, favorites and pins. Older versions cannot open the upgraded database. For a reversible trial, exit ClipVault and back up its entire data directory first, or use a separate `--data-dir`.
+
+
 ## Windows 11 desktop refresh
 
 Window controls now share the toolbar. Drag its empty area to move the window or double-click to maximize and restore.
@@ -88,7 +99,11 @@ Download the standalone EXE or complete Windows ZIP from the [0.6.1 Preview 1 re
 
 ## Privacy and limits
 
-Manually created text is stored in the unencrypted local database and is not subject to the automatic sensitive-content filter. Do not save passwords or secrets. Text is saved as entered; the existing text-cleanup setting applies when copying. Manual clips do not record typing from other applications.
+Only the **dedicated password field** uses [current-user Windows DPAPI](https://learn.microsoft.com/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). Protected bytes live in a separate table. An unavailable provider disables storage with no plaintext fallback. Typically the same Windows user and machine are needed for recovery. Keep independent backups. Processes running as that user can also decrypt the data.
+
+Titles, bodies and email addresses remain plaintext. Manual entry rejects some explicit password fields, but detection is incomplete. Pause monitoring before copying passwords from other applications. The app cannot retroactively protect text previously captured.
+
+Only **Copy password** decrypts the secret. It bypasses normal history, search, cleanup transformations, batch copies and statistics. ClipVault requests [exclusion from Windows clipboard history and sync](https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats). After 30 seconds or on normal exit, the app attempts to clear only its own password copy. Other applications can read the plaintext clipboard during this interval. A crash can leave the copy in place.
 
 Batch copy supports up to 100 clips and 40 MiB of image data. Image-only batches provide separate PNG files and rich HTML; mixed batches provide HTML plus a plain-text fallback. Destination applications must support the format. For file pastes, temporary PNGs are retained in `clipboard-cache` for at least seven days and expired batches are removed on a subsequent multiple-image file copy; deleting history does not remove these cached files.
 
@@ -96,7 +111,7 @@ Text limit: **100,000 characters**, preview: **20,000**; Details keeps full cont
 
 Default secret heuristics recognize common keys, password fields and tokens, with false positives and false negatives. **Images have no sensitive-content detection**; paths can disclose private information. Disable image/file capture in Settings or pause before confidential copies. SQLite and images are unencrypted. `secure_delete` and WAL checkpoints do not guarantee secure erasure from SSDs, snapshots or backups.
 
-Cleanup supports never/7/30/90 days and ordinary-history count limits; favorites/pins are protected. Deleting or clearing ordinary history removes linked images. Many images can consume considerable disk space; adjust retention. Statistics reset requires separate confirmation.
+Cleanup supports never/7/30/90 days and ordinary-history count limits; favorites, pins and emails with passwords are protected. Deleting an account with a password requires confirmation. Deleting or clearing ordinary history removes linked images. Many images can consume considerable disk space; adjust retention. Statistics reset requires separate confirmation.
 
 HTML uses local Qt rich text, not a full browser: scripts, external resources and navigation are disabled. Common text/styles/tables work; Flex/Grid, web animations and interaction do not. Recognition remains conservative; ambiguous clips can be assigned manually.
 

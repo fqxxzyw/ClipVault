@@ -122,13 +122,14 @@ def test_language_switch_preserves_query_selection_and_source(app, qtbot):
     app.save_settings(replace(app.settings, language="zh_CN"))
     qtbot.waitUntil(lambda: app.window.preview.clip is not None)
     assert app.window.heading.text() == "剪贴板"
-    assert app.window.search.placeholderText() == "搜索记录…"
+    assert app.window.search.placeholderText() == "搜索标题、正文或邮箱…"
     assert app.window.preview.md_copy.itemText(1) == "复制纯文本"
     assert app.window.search.text() == "中文" and app.window.current_id() == clip.id
     assert app.window.preview.clip.content == raw
     assert app.store.load().language == "zh_CN"
     app.save_settings(replace(app.settings, language="en"))
     assert app.window.heading.text() == "Clipboard"
+    assert app.window.search.placeholderText() == "Search titles and content…"
     assert app.window.settings_page.save.text() == "Save settings"
     assert app.window.search.text() == "中文" and app.window.current_id() == clip.id
 

@@ -21,7 +21,8 @@ from PySide6.QtGui import QImage
 from clipvault.core.classifier import format_json
 from clipvault.core.privacy import validate_capture
 from clipvault.core.text_cleanup import clean_text
-from clipvault.database.repository import Repository
+from clipvault.database.models import ManualEntry
+from clipvault.database.repository import DuplicateClip, Repository
 from clipvault.services.cleanup import cleanup_history
 from clipvault.services.markdown import markdown_plain_text
 from clipvault.services.preview import render_preview
@@ -85,15 +86,16 @@ class DatabaseWorker(QObject):
                     else:
                         value = {"clip_id": None, "reason": decision.reason}
                 elif name == "manual_save":
-                    text, favorite = payload
-                    if (
-                        type(favorite) is not bool
-                        or not validate_capture(text, filter_sensitive=False).allowed
-                    ):
-                        raise ValueError("Invalid manually created text")
-                    clip = repo.upsert(text, favorite=favorite)
+                    entry = payload if isinstance(payload, ManualEntry) else ManualEntry(*payload)
+                    clip = repo.save_manual(entry)
                     cleanup_history(repo, self.settings)
-                    value = {"clip_id": clip.id, "favorite": clip.is_favorite}
+                    value = {
+                        "clip_id": clip.id,
+                        "favorite": clip.is_favorite,
+                        "kind": clip.content_type,
+                    }
+                elif name == "protected_password":
+                    value = repo.protected_password(payload)
                 elif name == "capture_rich":
                     rich, timestamp = payload
                     if (
@@ -251,6 +253,8 @@ class DatabaseWorker(QObject):
                 else:
                     raise ValueError("Unknown operation")
             self.result.emit(job_id, name, value)
+        except DuplicateClip:
+            self.error.emit(job_id, name, "duplicate_clip")
         except sqlite3.OperationalError as error:
             if ("locked" in str(error) or "busy" in str(error)) and attempt < 2:
                 QTimer.singleShot(
