@@ -5,6 +5,28 @@ import json
 import re
 from urllib.parse import urlsplit
 
+# Match one unambiguous address in ordinary prose. Avoid extracting a valid-looking
+# suffix from a broken address, URL, or a list of accounts.
+_EMAIL = re.compile(
+    r"""(?:^|[\s<（(【\[，,;；：:"'])"""
+    r"([a-zA-Z0-9!#$%&'*+/=?^_~{|}.-]{1,64}@"
+    r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+"
+    r"[a-zA-Z]{2,63})"
+    r"""(?=\.?(?:$|[\s>）)】\]，,;；。！？!?"']))"""
+)
+
+
+def email_address(text: str) -> str:
+    if text.count("@") != 1:
+        return ""
+    match = _EMAIL.search(text)
+    if not match or len(match[1]) > 254:
+        return ""
+    local = match[1].split("@")[0]
+    if local.startswith(".") or local.endswith(".") or ".." in local:
+        return ""
+    return match[1]
+
 
 def is_web_url(text: str) -> bool:
     if not text or any(char.isspace() for char in text):
@@ -30,6 +52,8 @@ def classify(text: str) -> str:
     sample = text.strip()
     if is_web_url(sample):
         return "url"
+    if email_address(sample) == sample and sample:
+        return "email"
     if sample.startswith(("{", "[")):
         try:
             format_json(sample)
@@ -150,4 +174,4 @@ def classify(text: str) -> str:
         or len(re.findall(r"(?m)^ {0,3}(?:[-*+] |\d+\. )\S", sample)) >= 2
     ):
         return "markdown"
-    return "text"
+    return "email" if email_address(text) else "text"

@@ -7,14 +7,15 @@ from PySide6.QtCore import QItemSelectionModel, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from clipvault.core import passwords
 from clipvault.core.batch import prepare_batch
 from clipvault.core.browser_bridge import BrowserBridge, pairing_token
-from clipvault.core.classifier import is_web_url
+from clipvault.core.classifier import email_address, is_web_url
 from clipvault.core.clipboard import ClipboardMonitor, ClipboardUnavailable, QtClipboardBackend
 from clipvault.core.hotkeys import HotkeyError, HotkeyManager, parse_hotkey
 from clipvault.services.database import DatabaseService
 from clipvault.ui.i18n import tr, translate_widgets
-from clipvault.ui.main_window import MainWindow
+from clipvault.ui.main_window import CLIP_SCOPES, MainWindow
 from clipvault.ui.manual_entry import ManualEntryDialog
 from clipvault.ui.mini_window import MiniWindow
 from clipvault.ui.styles import apply_theme
@@ -73,6 +74,7 @@ class ClipVaultApplication(QObject):
         self._manual_dialog: ManualEntryDialog | None = None
         self._manual_job: int | None = None
         self._manual_copy = False
+        self._password_job = None
         self._stopping = False
         self.tray: QSystemTrayIcon | None = None
         self.refresh_timer = QTimer(self)
@@ -142,6 +144,7 @@ class ClipVaultApplication(QObject):
         self.window.selected.connect(self._preview)
         self.window.copy_requested.connect(self._copy_id)
         self.window.manual_requested.connect(self._show_manual_entry)
+        self.window.edit_requested.connect(self._edit_clip_id)
         self.window.batch_copy_requested.connect(self._copy_batch)
         self.window.panel_hidden.connect(self._schedule_reuse_flush)
         self.window.pause_requested.connect(self.toggle_pause)
@@ -152,6 +155,7 @@ class ClipVaultApplication(QObject):
         self.mini.batch_copy_requested.connect(self._copy_batch)
         self.mini.panel_hidden.connect(self._schedule_reuse_flush)
         self.mini.markdown_copy_requested.connect(self._copy_markdown)
+        self.mini.account_requested.connect(self._open_account)
         self.mini.full_requested.connect(self._show_full)
         self.mini.refresh_requested.connect(self.window.refresh)
         self.mini.more_requested.connect(self.window._load_more)
@@ -187,6 +191,10 @@ class ClipVaultApplication(QObject):
         drafts.help_requested.connect(self._browser_help)
         preview = self.window.preview
         preview.copy_requested.connect(lambda: self._copy_id(self.window.current_id()))
+        preview.email_copy_requested.connect(self._copy_email)
+        preview.password_copy_requested.connect(self._copy_password)
+        preview.edit_requested.connect(self._edit_selected)
+        preview.password_edit_requested.connect(lambda: self._edit_selected(password=True))
         preview.favorite_requested.connect(lambda: self._flag("is_favorite"))
         preview.pin_requested.connect(lambda: self._flag("is_pinned"))
         preview.delete_requested.connect(self._delete)
@@ -256,6 +264,9 @@ class ClipVaultApplication(QObject):
             self.window.hotkey_label.setText(tr("{key}  to toggle", key=self.settings.hotkey))
 
     def toggle_window(self):
+        if self._manual_dialog is not None:
+            self._show_manual_entry()
+            return
         if self.settings.shortcut_panel == "compact":
             if self.mini.isVisible() and self.mini.isActiveWindow():
                 self.mini.hide()
@@ -274,7 +285,7 @@ class ClipVaultApplication(QObject):
 
     def show_mini(self):
         self.window.hide()
-        if self.window.scope not in {"all", "favorites", "pinned"}:
+        if self.window.scope not in CLIP_SCOPES:
             self.window.navigate(self.window._last_clip_scope)
         self.mini.show_panel()
 
@@ -333,6 +344,7 @@ class ClipVaultApplication(QObject):
         self._search_job = (self.database.submit("search", request), request.offset)
 
     def _preview(self, clip_id):
+        self._password_job = None
         self._preview_job = self.database.submit("preview", clip_id)
 
     def _receive_browser_draft(self, draft, acknowledgement):
@@ -413,28 +425,93 @@ class ClipVaultApplication(QObject):
         if clip_id is not None:
             self._actions[self.database.submit("get", clip_id)] = "copy"
 
-    def _show_manual_entry(self):
+    def _edit_clip_id(self, clip_id):
+        self._actions[self.database.submit("get", clip_id)] = "edit"
+
+    def _open_account(self, clip_id):
+        self.window._selected_id = clip_id
+        self._show_full()
+
+    def _copy_email(self):
+        clip = self.window.preview.clip
+        if clip and clip.id == self.window.current_id() and clip.content_type == "email":
+            address = email_address(clip.content)
+            if address:
+                self.clipboard.copy(address, clip.id, clean=False)
+
+    def _copy_password(self):
+        clip = self.window.preview.clip
+        if clip and clip.id == self.window.current_id() and clip.has_password:
+            self._password_job = self.database.submit("protected_password", clip.id)
+
+    def _password_ready(self, protected):
+        self._password_job = None
+        clip = self.window.preview.clip
+        if (
+            self._stopping
+            or not self.window.preview.isVisible()
+            or not clip
+            or not clip.has_password
+            or clip.id != self.window.current_id()
+        ):
+            return
+        try:
+            self.clipboard.copy_password(
+                passwords.unprotect(protected, email_address(clip.content))
+            )
+        except passwords.PasswordError:
+            self.window.notify(tr("Could not unlock this password. Check your Windows account."))
+        except (ClipboardUnavailable, RuntimeError, OSError):
+            self._clipboard_skipped("copy_failed")
+        else:
+            self.window.action_feedback(
+                tr("Password copied. Clears in 30 seconds unless replaced.")
+            )
+            if self.window.quick_mode:
+                self.window.hide()
+
+    def _edit_selected(self, *, password=False):
+        clip = self.window.preview.clip
+        if (
+            clip
+            and clip.id == self.window.current_id()
+            and clip.content_type not in {"image", "files"}
+        ):
+            self._show_manual_entry(clip, password=password)
+
+    def _show_manual_entry(self, clip=None, *, password=False):
+        self._password_job = None
         if self.mini.isVisible():
             self._show_full()
         if self._manual_dialog is not None:
             self._manual_dialog.raise_()
             self._manual_dialog.activateWindow()
             return
-        dialog = ManualEntryDialog(self.window)
+        dialog = ManualEntryDialog(
+            self.window, clip, email_mode=not clip and self.window.scope == "email"
+        )
         self._manual_dialog = dialog
+        dialog.password_focus.connect(self._password_focus)
         dialog.save_requested.connect(self._save_manual)
         dialog.finished.connect(self._manual_finished)
         dialog.open()
+        if password:
+            dialog.password.setFocus()
+
+    def _password_focus(self, focused):
+        self.clipboard.password_input_active = focused
 
     def _manual_finished(self, _result):
         dialog, self._manual_dialog = self._manual_dialog, None
+        self._password_focus(False)
         if dialog is not None:
+            dialog.password.clear()
             dialog.deleteLater()
 
-    def _save_manual(self, text, favorite, copy_after):
+    def _save_manual(self, entry, copy_after):
         if self._manual_job is None:
             self._manual_copy = copy_after
-            self._manual_job = self.database.submit("manual_save", (text, favorite))
+            self._manual_job = self.database.submit("manual_save", entry)
 
     def _copy_batch(self, clip_ids):
         if clip_ids:
@@ -502,9 +579,24 @@ class ClipVaultApplication(QObject):
             self.database.submit("flag", (clip.id, flag, not getattr(clip, flag)))
 
     def _delete(self):
-        clip_id = self.window.current_id()
-        if clip_id is not None:
-            self.database.submit("delete", clip_id)
+        clip = self.window.preview.clip
+        if not clip or clip.id != self.window.current_id():
+            return
+        if clip.has_password:
+            question = QMessageBox(self.window)
+            question.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+            question.setIcon(QMessageBox.Icon.Warning)
+            question.setText(tr("Delete this email and its saved password?"))
+            question.setInformativeText(tr("This cannot be undone."))
+            question.setStandardButtons(
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            question.setDefaultButton(QMessageBox.StandardButton.No)
+            answer = question.exec()
+            question.deleteLater()
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.database.submit("delete", clip.id)
 
     def _format(self):
         clip = self.window.preview.clip
@@ -524,7 +616,7 @@ class ClipVaultApplication(QObject):
             from clipvault.database.models import utc_now
 
             self.database.submit("capture", (self._emoji_text, utc_now()))
-        self.window.notify("已复制到系统剪贴板。")
+        self.window.action_feedback(tr("已复制到系统剪贴板。"))
         self.mini.show_copied()
         if self.mini.isVisible() and not self.settings.mini_topmost:
             self.mini.dismiss_panel()
@@ -599,7 +691,9 @@ class ClipVaultApplication(QObject):
                     )
         elif name == "get":
             action = self._actions.pop(job_id, None)
-            if action == "copy" and value is not None:
+            if action == "edit" and value is not None and value.id == self.window.current_id():
+                self._show_manual_entry(value)
+            elif action == "copy" and value is not None:
                 if value.content_type == "image":
                     self.database.submit("get_image", value.id)
                 else:
@@ -610,16 +704,19 @@ class ClipVaultApplication(QObject):
             clip_id, image = value
             if not image.isNull():
                 self.clipboard.copy_image(image, clip_id)
+        elif name == "protected_password" and job_id == self._password_job:
+            self._password_ready(value)
         elif name == "manual_save" and job_id == self._manual_job:
             copy_after = self._manual_copy
             self._manual_job = None
             if self._manual_dialog is not None:
                 self._manual_dialog.set_busy(False)
                 self._manual_dialog.accept()
-            self.window.notify(
+            self.refresh_timer.stop()
+            self.window.reveal_saved(value["clip_id"], value["kind"], value["favorite"])
+            self.window.action_feedback(
                 tr("Saved to Favorites." if value["favorite"] else "Saved to history.")
             )
-            self.refresh_timer.start()
             if copy_after:
                 self._copy_id(value["clip_id"])
         elif name == "get_batch":
@@ -680,6 +777,8 @@ class ClipVaultApplication(QObject):
 
     def _error(self, job_id, name, message):
         self._actions.pop(job_id, None)
+        if name == "protected_password" and job_id == self._password_job:
+            self._password_job = None
         if name == "browser_draft_save":
             acknowledgement = self._browser_jobs.pop(job_id, None)
             if acknowledgement is not None:
@@ -694,7 +793,9 @@ class ClipVaultApplication(QObject):
             if self._manual_dialog is not None:
                 self._manual_dialog.set_busy(False)
                 self._manual_dialog.show_error(
-                    tr("Could not save. Your text is still here; check storage and try again.")
+                    tr("This body already exists. Edit the existing clip to avoid overwriting it.")
+                    if message == "duplicate_clip"
+                    else tr("Could not save. Your text is still here; check storage and try again.")
                 )
                 return
         if name == "preview" and job_id == self._preview_job:
@@ -810,7 +911,7 @@ class ClipVaultApplication(QObject):
         answer = QMessageBox.question(
             self.window,
             tr("清空普通历史记录"),
-            tr("删除所有非收藏、非置顶记录？此操作无法撤销。"),
+            tr("Clear ordinary clips? Favorites, pins and saved passwords will be kept."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

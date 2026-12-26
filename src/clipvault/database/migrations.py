@@ -1,6 +1,8 @@
 import sqlite3
 
-SCHEMA_VERSION = 5
+from clipvault.core.classifier import email_address
+
+SCHEMA_VERSION = 6
 
 
 def migrate(connection: sqlite3.Connection) -> bool:
@@ -66,6 +68,26 @@ def migrate(connection: sqlite3.Connection) -> bool:
                 )
             """)
             connection.execute("PRAGMA user_version = 5")
+        if version < 6:
+            connection.execute(
+                "ALTER TABLE clipboard_history ADD COLUMN title TEXT NOT NULL DEFAULT ''"
+            )
+            connection.execute("""
+                CREATE TABLE email_passwords (
+                    clip_id INTEGER PRIMARY KEY REFERENCES clipboard_history(id) ON DELETE CASCADE,
+                    protected BLOB NOT NULL CHECK(typeof(protected)='blob' AND length(protected)>0)
+                )
+            """)
+            connection.create_function("email_address", 1, email_address)
+            connection.execute(
+                "UPDATE clipboard_history SET content_type='email' WHERE content_type='text' "
+                "AND instr(content, '@') > 0 AND email_address(content) <> ''"
+            )
+            # The old index only covered the body. Its triggers would omit titles.
+            for action in ("insert", "delete", "update"):
+                connection.execute(f"DROP TRIGGER IF EXISTS history_fts_{action}")
+            connection.execute("DROP TABLE IF EXISTS history_fts")
+            connection.execute("PRAGMA user_version = 6")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_browser_drafts_time ON browser_drafts(updated_at DESC)"
         )
@@ -93,25 +115,28 @@ def migrate(connection: sqlite3.Connection) -> bool:
             ).fetchone()
             connection.execute(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING "
-                "fts5(content, content='clipboard_history', content_rowid='id', "
+                "fts5(content, title, content='clipboard_history', content_rowid='id', "
                 "tokenize='trigram')"
             )
             connection.execute("""
                 CREATE TRIGGER IF NOT EXISTS history_fts_insert AFTER INSERT ON clipboard_history
-                BEGIN INSERT INTO history_fts(rowid, content) VALUES (new.id, new.content); END
+                BEGIN INSERT INTO history_fts(rowid, content, title)
+                VALUES (new.id, new.content, new.title); END
             """)
             connection.execute("""
                 CREATE TRIGGER IF NOT EXISTS history_fts_delete AFTER DELETE ON clipboard_history
-                BEGIN INSERT INTO history_fts(history_fts, rowid, content)
-                VALUES ('delete', old.id, old.content); END
+                BEGIN INSERT INTO history_fts(history_fts, rowid, content, title)
+                VALUES ('delete', old.id, old.content, old.title); END
             """)
             connection.execute("""
                 CREATE TRIGGER IF NOT EXISTS history_fts_update
-                AFTER UPDATE OF content ON clipboard_history
+                AFTER UPDATE OF content, title ON clipboard_history
+                WHEN new.content <> old.content OR new.title <> old.title
                 BEGIN
-                    INSERT INTO history_fts(history_fts, rowid, content)
-                    VALUES ('delete', old.id, old.content);
-                    INSERT INTO history_fts(rowid, content) VALUES (new.id, new.content);
+                    INSERT INTO history_fts(history_fts, rowid, content, title)
+                    VALUES ('delete', old.id, old.content, old.title);
+                    INSERT INTO history_fts(rowid, content, title)
+                    VALUES (new.id, new.content, new.title);
                 END
             """)
             if not existed:

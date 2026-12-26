@@ -39,11 +39,13 @@ class ClipListModel(QAbstractListModel):
             return None
         item = self.items[index.row()]
         if role == Qt.ItemDataRole.DisplayRole:
-            return item.preview
+            return item.title or item.preview
         if role == Qt.ItemDataRole.UserRole:
             return item
         if role == Qt.ItemDataRole.AccessibleTextRole:
-            return f"{tr(TYPE_LABELS[item.content_type])}: {item.preview}"
+            return " · ".join(
+                filter(None, [tr(TYPE_LABELS[item.content_type]), item.title, item.preview])
+            )
         return None
 
     def replace(self, items):
@@ -94,6 +96,7 @@ class ClipCardDelegate(QStyledItemDelegate):
 
         kind = item.content_type
         glyph = {
+            "email": "email",
             "text": "lines",
             "url": "link",
             "image": "image",
@@ -105,6 +108,7 @@ class ClipCardDelegate(QStyledItemDelegate):
             if self.theme == "dark"
             else {
                 "text": "#3469ae",
+                "email": "#02796a",
                 "url": "#00776b",
                 "files": "#95600e",
                 "image": "#a13f83",
@@ -152,6 +156,7 @@ class ClipCardDelegate(QStyledItemDelegate):
                 icon("check", colors["on_accent"]).paint(painter, flags + 1, center - 7, 14, 14)
             flags -= 6
         for enabled, mark, ink in (
+            (item.has_password, "lock", colors["success"]),
             (item.is_pinned, "pin", colors["accent"]),
             (item.is_favorite, "star", "#f1bd52" if self.theme == "dark" else "#a45b00"),
         ):
@@ -162,6 +167,9 @@ class ClipCardDelegate(QStyledItemDelegate):
         title = lines[0] if lines else "…"
         if kind == "markdown":
             title = title.lstrip("# ") or title
+        if item.title:
+            title = item.title
+            lines.insert(0, title)
         tag = tr("Text" if kind == "text" else TYPE_LABELS[kind])
         age = relative_time(item.updated_at)
         if self.grid_mode:
@@ -177,7 +185,9 @@ class ClipCardDelegate(QStyledItemDelegate):
             x = left + square + 12
             label(title, x, center, flags - x - 2, self.font_size + 1, colors["text"], True)
             info = tag + "  ·  " + age
-            if right - x > 216 and kind not in {"files", "image"}:
+            if item.title and len(lines) > 1:
+                info = lines[1]
+            elif right - x > 216 and kind not in {"files", "image"}:
                 info += "  ·  " + tr("{count:,} characters", count=item.char_count)
             label(
                 info,

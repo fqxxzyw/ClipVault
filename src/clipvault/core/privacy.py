@@ -10,7 +10,7 @@ _RULES = (
     (
         "password_field",
         re.compile(
-            r"(?i)(?:^|[\s{,;])['\"]?(?:password|passwd|pwd|密码)['\"]?\s*[:=]\s*"
+            r"(?i)(?:^|[\s{,;，；])['\"]?(?:password|passwd|pwd|(?:邮箱)?密码)['\"]?\s*[:：=]\s*"
             r"(?:['\"][^'\"\r\n]+['\"]|[^\s,;}]+)"
         ),
     ),

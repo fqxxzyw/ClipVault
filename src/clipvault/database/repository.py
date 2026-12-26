@@ -3,19 +3,29 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from clipvault.core.classifier import classify
+from clipvault.core.classifier import classify, email_address
 from clipvault.core.languages import CODE_TYPES
+from clipvault.core.privacy import sensitive_reason, validate_capture
 from clipvault.database.migrations import migrate
 from clipvault.database.models import (
     CONTENT_TYPES,
     MAX_TEXT_LENGTH,
+    MAX_TITLE_LENGTH,
     Clip,
     ClipSummary,
+    ManualEntry,
     SearchPage,
     SearchRequest,
     utc_now,
 )
 from clipvault.services.search import can_use_trigram, fts_expression, like_pattern, terms_for
+
+_HAS_PASSWORD = "EXISTS(SELECT 1 FROM email_passwords WHERE clip_id = clipboard_history.id)"
+_ORDINARY = f"is_favorite = 0 AND is_pinned = 0 AND NOT {_HAS_PASSWORD}"
+
+
+class DuplicateClip(ValueError):
+    """Editing must never merge two clips or silently replace an existing password."""
 
 
 class Repository:
@@ -42,28 +52,96 @@ class Repository:
     ) -> Clip:
         if not content.strip() or len(content) > MAX_TEXT_LENGTH:
             raise ValueError("Content is blank or exceeds the capture limit")
-        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-        timestamp = captured_at or utc_now()
         with self.connection:
-            self.connection.execute(
-                """
-                INSERT INTO clipboard_history
-                (content, content_hash, content_type, created_at, updated_at, is_favorite)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(content_hash) DO UPDATE SET
-                    updated_at = MAX(updated_at, excluded.updated_at),
-                    is_favorite = MAX(is_favorite, excluded.is_favorite)
-            """,
-                (content, digest, classify(content), timestamp, timestamp, int(favorite)),
-            )
+            return self._insert_text(content, captured_at or utc_now(), favorite)
+
+    def _insert_text(self, content: str, timestamp: str, favorite: bool, title: str = ""):
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        self.connection.execute(
+            """
+            INSERT INTO clipboard_history
+            (content, content_hash, content_type, created_at, updated_at, is_favorite, title)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(content_hash) DO UPDATE SET
+                updated_at = MAX(updated_at, excluded.updated_at),
+                is_favorite = MAX(is_favorite, excluded.is_favorite),
+                title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END
+        """,
+            (content, digest, classify(content), timestamp, timestamp, int(favorite), title),
+        )
         row = self.connection.execute(
-            "SELECT * FROM clipboard_history WHERE content_hash = ?", (digest,)
+            f"SELECT *, {_HAS_PASSWORD} AS has_password FROM clipboard_history "
+            "WHERE content_hash = ?",
+            (digest,),
         ).fetchone()
         return Clip.from_row(row)
 
+    def save_manual(self, entry: ManualEntry) -> Clip:
+        text, title = entry.content, entry.title.strip()
+        protected = entry.protected_password
+        if (
+            type(entry.favorite) is not bool
+            or not validate_capture(text, filter_sensitive=False).allowed
+            or len(title) > MAX_TITLE_LENGTH
+            or (title and (len(title.splitlines()) != 1 or "\0" in title))
+            or sensitive_reason(text) == "password_field"
+            or sensitive_reason(title) == "password_field"
+            or (protected is not None and (not isinstance(protected, bytes) or not protected))
+            or (entry.remove_password and (protected is not None or entry.clip_id is None))
+        ):
+            raise ValueError("Invalid entry")
+        with self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            if entry.clip_id is None:
+                clip = self._insert_text(text, utc_now(), entry.favorite, title)
+                if protected and clip.has_password:
+                    raise DuplicateClip
+                clip_id, kind = clip.id, clip.content_type
+            else:
+                clip = self.get(entry.clip_id)
+                if not clip or clip.content_type in {"image", "files"}:
+                    raise ValueError("Clip unavailable")
+                clip_id = clip.id
+                kind = clip.content_type if text == clip.content else classify(text)
+                if (
+                    clip.has_password
+                    and not entry.remove_password
+                    and (kind != "email" or email_address(clip.content) != email_address(text))
+                ):
+                    raise ValueError("Remove the password before changing the address")
+                digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                if self.connection.execute(
+                    "SELECT 1 FROM clipboard_history WHERE content_hash = ? AND id <> ?",
+                    (digest, clip_id),
+                ).fetchone():
+                    raise DuplicateClip
+                self.connection.execute(
+                    "UPDATE clipboard_history SET title=?, content=?, content_hash=?, "
+                    "content_type=?, is_favorite=?, updated_at=? WHERE id=?",
+                    (title, text, digest, kind, int(entry.favorite), utc_now(), clip_id),
+                )
+            if protected:
+                if kind != "email" or not email_address(text):
+                    raise ValueError("An email is required")
+                self.connection.execute(
+                    "INSERT INTO email_passwords(clip_id, protected) VALUES (?, ?) "
+                    "ON CONFLICT(clip_id) DO UPDATE SET protected=excluded.protected",
+                    (clip_id, protected),
+                )
+            elif entry.remove_password:
+                self.connection.execute("DELETE FROM email_passwords WHERE clip_id=?", (clip_id,))
+            return self.get(clip_id)
+
+    def protected_password(self, clip_id: int) -> bytes | None:
+        row = self.connection.execute(
+            "SELECT protected FROM email_passwords WHERE clip_id=?", (clip_id,)
+        ).fetchone()
+        return row[0] if row else None
+
     def get(self, clip_id: int) -> Clip | None:
         row = self.connection.execute(
-            "SELECT * FROM clipboard_history WHERE id = ?", (clip_id,)
+            f"SELECT *, {_HAS_PASSWORD} AS has_password FROM clipboard_history WHERE id = ?",
+            (clip_id,),
         ).fetchone()
         return Clip.from_row(row) if row else None
 
@@ -82,12 +160,17 @@ class Repository:
             if clip is None:
                 return
             kind = classify(clip.content)
-        if kind not in (*CODE_TYPES, "text", "markdown", "url"):
+        if kind not in (*CODE_TYPES, "text", "markdown", "url", "email"):
             raise ValueError("Unsupported language")
+        if kind == "email":
+            clip = self.get(clip_id)
+            if not clip or not email_address(clip.content):
+                raise ValueError("Invalid email")
         with self.connection:
             self.connection.execute(
                 "UPDATE clipboard_history SET content_type = ? WHERE id = ? "
-                "AND content_type NOT IN ('image','files','url')",
+                "AND content_type NOT IN ('image','files','url') "
+                f"AND NOT {_HAS_PASSWORD}",
                 (kind, clip_id),
             )
 
@@ -185,7 +268,7 @@ class Repository:
     def search(self, request: SearchRequest) -> SearchPage:
         if request.content_type not in (*CONTENT_TYPES, "all", "code"):
             raise ValueError("Unknown content type")
-        if request.scope not in {"all", "favorites", "pinned"}:
+        if request.scope not in {"all", "favorites", "pinned", "email"}:
             raise ValueError("Unknown scope")
         conditions, values = [], []
         if request.content_type == "code":
@@ -202,7 +285,9 @@ class Repository:
             datetime.fromisoformat(request.date_to)
             conditions.append("updated_at < ?")
             values.append(request.date_to)
-        if request.scope != "all":
+        if request.scope == "email":
+            conditions.append("content_type = 'email'")
+        elif request.scope != "all":
             conditions.append(
                 "is_favorite = 1" if request.scope == "favorites" else "is_pinned = 1"
             )
@@ -214,15 +299,17 @@ class Repository:
             mode = "fts5"
         if terms:
             # Also verify literal substrings so FTS and fallback have identical semantics.
-            conditions.extend("content LIKE ? ESCAPE '\\'" for _ in terms)
-            values.extend(like_pattern(term) for term in terms)
+            for term in terms:
+                conditions.append("(content LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')")
+                values.extend([like_pattern(term)] * 2)
             if mode != "fts5":
                 mode = "like"
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         order = "DESC" if request.newest_first else "ASC"
         limit = min(max(request.limit, 1), 200)
         rows = self.connection.execute(
-            "SELECT id, substr(content, 1, 180) AS preview, content_type, updated_at, "
+            f"SELECT id, title, {_HAS_PASSWORD} AS has_password, "
+            "substr(content, 1, 180) AS preview, content_type, updated_at, "
             "length(content) AS char_count, is_favorite, is_pinned FROM clipboard_history"
             + where
             + f" ORDER BY is_pinned DESC, updated_at {order}, id {order} LIMIT ? OFFSET ?",
@@ -237,6 +324,7 @@ class Repository:
                     **dict(row),
                     "is_favorite": bool(row["is_favorite"]),
                     "is_pinned": bool(row["is_pinned"]),
+                    "has_password": bool(row["has_password"]),
                     "thumbnail": self.thumbnail_data(row["id"])
                     if row["content_type"] == "image"
                     else None,
@@ -247,7 +335,7 @@ class Repository:
         return SearchPage(items, len(rows) > limit, self.count(), matching, mode)
 
     def cleanup(self, retention_days: int, max_history: int, *, now: datetime | None = None) -> int:
-        """Favorites AND pins survive age/quantity cleanup; quantity caps ordinary history."""
+        """Favorites, pins and accounts with passwords survive ordinary cleanup."""
         removed = 0
         with self.connection:
             if retention_days:
@@ -255,13 +343,12 @@ class Repository:
                     timespec="microseconds"
                 )
                 removed += self.connection.execute(
-                    "DELETE FROM clipboard_history WHERE is_favorite = 0 AND is_pinned = 0 "
-                    "AND updated_at < ?",
+                    f"DELETE FROM clipboard_history WHERE {_ORDINARY} AND updated_at < ?",
                     (cutoff,),
                 ).rowcount
             removed += self.connection.execute(
                 "DELETE FROM clipboard_history WHERE id IN (SELECT id FROM clipboard_history "
-                "WHERE is_favorite = 0 AND is_pinned = 0 ORDER BY updated_at DESC, id DESC "
+                f"WHERE {_ORDINARY} ORDER BY updated_at DESC, id DESC "
                 "LIMIT -1 OFFSET ?)",
                 (max(max_history, 1),),
             ).rowcount
@@ -270,7 +357,7 @@ class Repository:
     def clear_ordinary(self) -> int:
         with self.connection:
             count = self.connection.execute(
-                "DELETE FROM clipboard_history WHERE is_favorite = 0 AND is_pinned = 0"
+                f"DELETE FROM clipboard_history WHERE {_ORDINARY}"
             ).rowcount
         self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return count

@@ -14,6 +14,10 @@ from clipvault.core.text_cleanup import clean_text
 from clipvault.database.models import MAX_TEXT_LENGTH, utc_now
 
 INTERNAL_MIME = "application/x-clipvault-source"
+SECRET_MIME = "application/x-clipvault-secret"
+EXCLUDE_FORMAT = "ExcludeClipboardContentFromMonitorProcessing"
+EXCLUDE_MIME = f'application/x-qt-windows-mime;value="{EXCLUDE_FORMAT}"'
+PASSWORD_TIMEOUT_MS = 30_000
 
 
 class ClipboardUnavailable(Exception):
@@ -36,6 +40,8 @@ class ClipboardRead:
 class ClipboardBackend(Protocol):
     def read_text(self) -> ClipboardRead: ...
     def write_text(self, text: str) -> None: ...
+    def write_password(self, text: str, token: bytes) -> None: ...
+    def clear_password(self, token: bytes) -> None: ...
 
 
 class WindowsTextReader:
@@ -139,6 +145,11 @@ class QtClipboardBackend:
             raise ClipboardUnavailable
 
     def read_payload(self) -> ClipboardRead:
+        mime = self.clipboard.mimeData(QClipboard.Mode.Clipboard)
+        if mime is not None and any(
+            mime.hasFormat(name) for name in (SECRET_MIME, EXCLUDE_MIME, EXCLUDE_FORMAT)
+        ):
+            return ClipboardRead(None, True)
         # Native read checks locks even when Qt exposes stale clipboard MIME data.
         text_result = self.read_text()
         mime = self.clipboard.mimeData(QClipboard.Mode.Clipboard)
@@ -163,6 +174,23 @@ class QtClipboardBackend:
                     raise ClipboardTooLong
                 return ClipboardRead(None, kind="image", image=image.copy())
         return text_result
+
+    def write_password(self, text: str, token: bytes) -> None:
+        mime = QMimeData()
+        mime.setData(INTERNAL_MIME, self.source)
+        mime.setData(SECRET_MIME, token)
+        # Explicitly opt out of Windows history and cross-device cloud clipboard.
+        mime.setData(EXCLUDE_FORMAT, b"\x01")
+        mime.setText(text)
+        self.clipboard.setMimeData(mime, QClipboard.Mode.Clipboard)
+        current = self.clipboard.mimeData(QClipboard.Mode.Clipboard)
+        if current is None or bytes(current.data(SECRET_MIME)) != token:
+            raise ClipboardUnavailable
+
+    def clear_password(self, token: bytes) -> None:
+        current = self.clipboard.mimeData(QClipboard.Mode.Clipboard)
+        if current is not None and bytes(current.data(SECRET_MIME)) == token:
+            self.clipboard.clear(QClipboard.Mode.Clipboard)
 
     def write_image(self, image: QImage):
         mime = QMimeData()
@@ -207,6 +235,12 @@ class ClipboardMonitor(QObject):
         self.clipboard = clipboard
         self.paused = False
         self.clean_copied_text = False
+        self.password_input_active = False
+        self._secret_token = None
+        self.password_timer = QTimer(self)
+        self.password_timer.setSingleShot(True)
+        self.password_timer.setInterval(PASSWORD_TIMEOUT_MS)
+        self.password_timer.timeout.connect(self.clear_password)
         self._generation = 0
         self._write_generation = 0
         self._stopped = False
@@ -224,7 +258,12 @@ class ClipboardMonitor(QObject):
             self._read(self._generation, 0, utc_now())
 
     def _read(self, generation: int, attempt: int, timestamp: str) -> None:
-        if self._stopped or self.paused or generation != self._generation:
+        if (
+            self._stopped
+            or self.paused
+            or self.password_input_active
+            or generation != self._generation
+        ):
             return
         try:
             reader = getattr(self.backend, "read_payload", self.backend.read_text)
@@ -258,6 +297,28 @@ class ClipboardMonitor(QObject):
         self._write_generation += 1
         self._write(image, clip_id, self._write_generation, 0)
 
+    def copy_password(self, text: str) -> None:
+        # No cleanup, normal copied signal, statistics or delayed retries with plaintext.
+        if self._stopped:
+            raise ClipboardUnavailable
+        self._write_generation += 1
+        self._generation += 1
+        token = uuid.uuid4().hex.encode("ascii")
+        self.backend.write_password(text, token)
+        self._secret_token = token
+        self.password_timer.start(PASSWORD_TIMEOUT_MS)
+
+    def clear_password(self) -> None:
+        self.password_timer.stop()
+        if self._secret_token:
+            try:
+                self.backend.clear_password(self._secret_token)
+            except (ClipboardUnavailable, RuntimeError, OSError):
+                if not self._stopped:
+                    self.password_timer.start(1000)
+                return
+            self._secret_token = None
+
     def copy_batch(self, batch: BatchPayload):
         self._write_generation += 1
         self._write(batch, 0, self._write_generation, 0)
@@ -289,6 +350,7 @@ class ClipboardMonitor(QObject):
         if self._stopped:
             return
         self._stopped = True
+        self.clear_password()
         self._generation += 1
         self._write_generation += 1
         if self.clipboard is not None:

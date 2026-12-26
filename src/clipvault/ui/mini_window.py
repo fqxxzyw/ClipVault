@@ -110,6 +110,8 @@ class ContentDelegate(QStyledItemDelegate):
         metrics = painter.fontMetrics()
         # Fixed line budget: long clips never spill into another clickable row.
         lines = item.preview.replace("\r", "").splitlines() or [""]
+        if item.title:
+            lines.insert(0, item.title)
         y = rect.top() + 15
         line_height = metrics.height() + 3
         budget = max(1, int((rect.height() - 26) / line_height))
@@ -124,7 +126,12 @@ class ContentDelegate(QStyledItemDelegate):
             glyph.paint(painter, int(text_left), int(rect.top() + 14), 58, 58)
             text_left += 70
             text_width -= 70
-        for line in lines[:budget]:
+        for number, line in enumerate(lines[:budget]):
+            if item.title:
+                font.setBold(number == 0)
+                painter.setFont(font)
+                painter.setPen(QColor(c["text"] if number == 0 else c["muted"]))
+                metrics = painter.fontMetrics()
             painter.drawText(
                 QRectF(text_left, y, text_width, line_height),
                 Qt.AlignmentFlag.AlignLeft,
@@ -140,6 +147,7 @@ class MiniWindow(QWidget):
     batch_copy_requested = Signal(object)
     panel_hidden = Signal()
     markdown_copy_requested = Signal(int, str)
+    account_requested = Signal(int)
     full_requested = Signal()
     refresh_requested = Signal()
     more_requested = Signal()
@@ -245,6 +253,8 @@ class MiniWindow(QWidget):
             lambda value: self.more_requested.emit() if value == bar.maximum() else None
         )
         layout.addWidget(self.list_view)
+        self.new_shortcut = QShortcut(QKeySequence("Ctrl+N"), self)
+        self.new_shortcut.activated.connect(self.manual_requested)
         self.escape = QShortcut(QKeySequence("Esc"), self)
         self.escape.activated.connect(self.dismiss_panel)
         self.enter = QShortcut(QKeySequence("Return"), self)
@@ -396,6 +406,12 @@ class MiniWindow(QWidget):
                 action.triggered.connect(
                     lambda checked=False, m=mode: self.markdown_copy_requested.emit(item.id, m)
                 )
+            menu.addSeparator()
+        if index.isValid() and index.data(Qt.ItemDataRole.UserRole).content_type == "email":
+            item = index.data(Qt.ItemDataRole.UserRole)
+            menu.addAction(
+                icon("email"), tr("Open email"), lambda: self.account_requested.emit(item.id)
+            )
             menu.addSeparator()
         pin = menu.addAction(tr("Always on top"))
         pin.setCheckable(True)

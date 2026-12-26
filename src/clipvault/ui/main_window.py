@@ -47,6 +47,8 @@ from clipvault.ui.windows_frame import apply_windows_frame
 from clipvault.utils.paths import resource_path
 from clipvault.utils.settings import Settings
 
+CLIP_SCOPES = {"all", "favorites", "pinned", "email"}
+
 
 class MainWindow(QMainWindow):
     flag_requested = Signal(int, str, bool)
@@ -54,6 +56,7 @@ class MainWindow(QMainWindow):
     selected = Signal(int)
     copy_requested = Signal(int)
     manual_requested = Signal()
+    edit_requested = Signal(int)
     batch_copy_requested = Signal(object)
     panel_hidden = Signal()
     pause_requested = Signal()
@@ -108,6 +111,7 @@ class MainWindow(QMainWindow):
             ("all", "All Clips", "history"),
             ("favorites", "Favorites", "star"),
             ("pinned", "Pinned", "pin"),
+            ("email", "Email", "email"),
             ("drafts", "Browser drafts", "drafts"),
             ("stats", "Statistics", "stats"),
             ("emoji", "Emoji", "emoji"),
@@ -150,6 +154,7 @@ class MainWindow(QMainWindow):
         top.addStretch()
         self.new_clip = QPushButton("New clip")
         self.new_clip.setObjectName("primary")
+        self.new_clip.setProperty("i18nSkip", True)
         self.new_clip.setToolTip("Create a reusable clip")
         self.new_clip.clicked.connect(self.manual_requested)
         self.pause = QPushButton("Pause")
@@ -191,7 +196,7 @@ class MainWindow(QMainWindow):
         tools = QHBoxLayout()
         tools.setSpacing(8)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search clips…")
+        self.search.setPlaceholderText("Search titles and content…")
         self.search.setMaxLength(512)
         self.search.setClearButtonEnabled(True)
         self.search_icon = self.search.addAction(
@@ -366,6 +371,8 @@ class MainWindow(QMainWindow):
         self.find_shortcut.activated.connect(self._focus_search)
         self.new_shortcut = QShortcut(QKeySequence("Ctrl+N"), self)
         self.new_shortcut.activated.connect(self.manual_requested)
+        self.edit_shortcut = QShortcut(QKeySequence("Ctrl+E"), self)
+        self.edit_shortcut.activated.connect(self._edit_selected)
         self.reload_shortcut = QShortcut(QKeySequence("F5"), self)
         self.reload_shortcut.activated.connect(self.refresh)
         self.escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
@@ -423,7 +430,7 @@ class MainWindow(QMainWindow):
             tool.setIcon(icon(glyph, c["text"]))
             tool.setAccessibleName(tool.text() or tool.toolTip())
         self.new_clip.setToolTip(tr("Create a reusable clip") + "  ·  Ctrl+N")
-        self.search.setToolTip(tr("Search clips…") + "  ·  Ctrl+F")
+        self.search.setToolTip(tr("Search titles and content…") + "  ·  Ctrl+F")
         self.retry.setToolTip(tr("Refresh history") + "  ·  F5")
         self._caption_icons()
         self._sort_icon()
@@ -478,13 +485,32 @@ class MainWindow(QMainWindow):
         if index.isValid() and not self.list_view.batch_mode:
             self.copy_requested.emit(self.model.items[index.row()].id)
 
+    def _edit_selected(self):
+        if self.scope in CLIP_SCOPES and self.preview.edit.isVisible() and self.preview.isEnabled():
+            self.preview.edit_requested.emit()
+
+    def reveal_saved(self, clip_id, kind, favorite):
+        """Return to a compatible list and focus the saved clip after the next query."""
+        self._selected_id = clip_id
+        self.batch_select.setChecked(False)
+        with QSignalBlocker(self.sort):
+            self.sort.setChecked(False)
+        self._sort_icon()
+        if not (
+            self.scope == "all"
+            or (self.scope == "favorites" and favorite)
+            or (self.scope == "email" and kind == "email")
+        ):
+            self.navigate("all")
+        self.clear_filters()
+
     def _focus_search(self):
         if self.scope == "drafts":
             target = self.drafts_page.search
         elif self.scope == "emoji":
             target = self.emoji_page.search
         else:
-            if self.scope not in {"all", "favorites", "pinned"}:
+            if self.scope not in CLIP_SCOPES:
                 self.navigate(self._last_clip_scope)
             target = self.search
         target.setFocus()
@@ -500,6 +526,12 @@ class MainWindow(QMainWindow):
         menu.addAction(
             icon("copy"), tr("Copy to clipboard"), lambda: self.copy_requested.emit(clip.id)
         )
+        if clip.content_type not in {"files", "image"}:
+            menu.addAction(
+                icon("edit"),
+                tr("Edit clip") + "\tCtrl+E",
+                lambda: self.edit_requested.emit(clip.id),
+            )
         menu.addSeparator()
         for attr, glyph, label in (
             ("is_favorite", "star", "Remove from favorites" if clip.is_favorite else "Favorite"),
@@ -553,6 +585,9 @@ class MainWindow(QMainWindow):
         self.heading.setText(
             tr("Clipboard") if self.scope == "all" else self.nav_buttons[self.scope].text()
         )
+        self.new_clip.setText(tr("New email" if self.scope == "email" else "New clip"))
+        self.new_clip.setAccessibleName(self.new_clip.text())
+        self.type_filter.setVisible(self.scope != "email")
         total, matching = self._counts
         self.count_label.setText(
             tr("{total:,} clips  ·  {matching:,} matching", total=total, matching=matching)
@@ -568,6 +603,7 @@ class MainWindow(QMainWindow):
         message = {
             "favorites": "No favorites yet. Use the star to save a clip.",
             "pinned": "No pins yet. Pin a clip to keep it at the top.",
+            "email": "Copy an email address or choose New email to add an account.",
         }.get(self.scope, "Copy text, an image or a file to see it here.")
         self.empty.setText(
             tr("No matches. Try another search or filter." if self._filtered() else message)
@@ -585,6 +621,11 @@ class MainWindow(QMainWindow):
         self.listener_label.setProperty("active", status == "listening")
         self.listener_label.style().unpolish(self.listener_label)
         self.listener_label.style().polish(self.listener_label)
+
+    def action_feedback(self, message):
+        # Keep both account actions clickable and unobscured for consecutive copies.
+        self.notice.hide()
+        self.statusBar().showMessage(message, 3500)
 
     def notify(self, text: str, *, persistent: bool = False):
         self.notice.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not persistent)
@@ -617,8 +658,11 @@ class MainWindow(QMainWindow):
         self.debounce.stop()
         self.notice.hide()
         self.scope = scope
-        if scope in {"all", "favorites", "pinned"}:
+        if scope in CLIP_SCOPES:
             self._last_clip_scope = scope
+        if scope == "email":
+            with QSignalBlocker(self.type_filter):
+                self.type_filter.setCurrentIndex(0)
         self.quick_mode = False
         self.nav_buttons[scope].setChecked(True)
         self._translate_dynamic()
@@ -628,7 +672,7 @@ class MainWindow(QMainWindow):
                 {"settings": 1, "stats": 2, "emoji": 3, "drafts": 4}.get(scope, 0)
             ),
         )
-        if scope in {"all", "favorites", "pinned"}:
+        if scope in CLIP_SCOPES:
             self.refresh()
         elif scope == "stats":
             self.statistics_page.refresh_requested.emit()
@@ -674,7 +718,7 @@ class MainWindow(QMainWindow):
         )
 
     def refresh(self):
-        if self.scope not in {"all", "favorites", "pinned"}:
+        if self.scope not in CLIP_SCOPES:
             return
         self.clear_filter.setVisible(self._filtered())
         self.search_busy = True
@@ -742,7 +786,7 @@ class MainWindow(QMainWindow):
     def show_panel(self, *, quick: bool = False):
         self.quick_mode = quick
         if quick:
-            if self.scope not in {"all", "favorites", "pinned"}:
+            if self.scope not in CLIP_SCOPES:
                 self.navigate("all")
                 self.quick_mode = True
             screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
